@@ -2263,10 +2263,17 @@ ${SIDEBAR} .buzz-avatar-status:is([data-status="away"], [data-status="offline"])
   padding-bottom: 2px !important;
 }
 
-/* Buzz hides the sidebar (visibility) while a page without one is open,
-   such as Agents. Coming back, that hidden state can stay stuck after the
-   sidebar has opened again, leaving it blank. While it is open it is always
-   shown. */
+/* Buzz animates the sidebar open and shut through three properties at once:
+   its column width, a clip and visibility. Coming back from a page without
+   a sidebar (Agents) or opening a conversation from an alert, one of them
+   can stay at its "shut" value after the sidebar has opened again, leaving
+   it blank or zero-wide. While it is open all three are pinned open, and the
+   animation that leaves them stuck is off (Slack's sidebar does not slide). */
+.shell-navigation[data-sidebar-collapsible] { transition: none !important; }
+.shell-navigation[data-sidebar-open] {
+  grid-template-columns: 1fr !important;
+  clip-path: none !important;
+}
 .shell-navigation[data-sidebar-open],
 .shell-navigation[data-sidebar-open] > .shell-navigation-content {
   visibility: visible !important;
