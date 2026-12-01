@@ -4294,6 +4294,56 @@ const DROP_ART = `<svg width="164" height="140" viewBox="0 0 164 140" fill="none
 <g transform="rotate(-12 110 92)"><rect x="70" y="62" width="80" height="60" rx="6" fill="#fff" stroke="#E8E8E8"/><rect x="76" y="68" width="68" height="48" rx="3" fill="#B6E3F2"/><circle cx="128" cy="82" r="7" fill="#F2C744"/><path d="M76 112l22-22 14 12 10-8 22 18H76z" fill="#2EB67D"/></g>
 </svg>`;
 
+// Opening a conversation from an alert (most often the second one in a row)
+// can leave the channel list unpainted: every row is laid out and "visible",
+// yet the app's web view draws an empty sidebar until something forces it to
+// repaint. After each switch of conversation, and whenever the window comes
+// back to the front, the list is put on its own layer for a frame and taken
+// off again, which makes the web view draw it afresh.
+function sidebarRepaint(ctx) {
+  let selected = null;
+  let shownList = null;
+  let timers = [];
+  const nudge = () => {
+    for (const list of document.querySelectorAll('.shell-navigation [class*="_channelList_"]')) {
+      list.style.setProperty("transform", "translateZ(0)");
+      requestAnimationFrame(() => requestAnimationFrame(() => list.style.removeProperty("transform")));
+    }
+  };
+  const schedule = () => {
+    for (const id of timers) clearTimeout(id);
+    // The open from an alert lands in steps (focus, route, sidebar), so the
+    // list is redrawn after each has had time to settle.
+    timers = [0, 150, 500, 1200].map((ms) => setTimeout(nudge, ms));
+  };
+  const check = () => {
+    const row = document.querySelector("[data-channel-sidebar-row][data-selected] [data-channel-id]");
+    const id = row?.getAttribute("data-channel-id") || null;
+    // Opening the same conversation again from an alert keeps the selection
+    // but mounts a fresh message list, so that counts as a switch too.
+    const scroller = document.querySelector("[data-message-scroller]");
+    if (id !== selected || scroller !== shownList) {
+      selected = id;
+      shownList = scroller;
+      schedule();
+    }
+  };
+  ctx.effect(() => {
+    const observer = new MutationObserver(check);
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-selected", "data-sidebar-open"], childList: true });
+    const onFront = () => schedule();
+    window.addEventListener("focus", onFront);
+    document.addEventListener("visibilitychange", onFront);
+    check();
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("focus", onFront);
+      document.removeEventListener("visibilitychange", onFront);
+      for (const id of timers) clearTimeout(id);
+    };
+  });
+}
+
 function slackDropOverlay(ctx) {
   const titleOf = () => {
     const row = document.querySelector("[data-channel-sidebar-row][data-selected] .navigation-item-label");
@@ -6182,6 +6232,7 @@ export function apply(ctx) {
   uploadStatusKorean(ctx);
   pendingUploadMessages(ctx);
   slackDropOverlay(ctx);
+  sidebarRepaint(ctx);
   reactionPills(ctx);
   addFormatBars(ctx);
   addDockNewButton(ctx);
