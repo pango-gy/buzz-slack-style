@@ -2140,6 +2140,7 @@ ${Object.entries(FILE_KIND_COLORS).map(([kind, color]) => `.slack-pending-kind[d
 }
 .slack-screen-card-icon { display: inline-flex; color: var(--text-subtle); }
 .slack-screen-card-label { flex: 1; min-width: 0; font-weight: 600; }
+.slack-screen-card button:disabled { opacity: 0.5; cursor: default; }
 .slack-screen-card button, .slack-screen-bar button {
   height: 28px; padding: 0 12px; border-radius: 6px; corner-shape: round; cursor: pointer;
   border: 1px solid var(--border, rgba(0, 0, 0, 0.2)); background: transparent; color: inherit;
@@ -5150,6 +5151,28 @@ function screenShare(ctx) {
     return () => listeners.delete(listener);
   };
   const ended = new Set();
+  // A card opened later missed the live "ended" reply, so it reads the
+  // share's replies once; until then its button waits.
+  const checking = new Set();
+  const checked = new Set();
+  const checkEnded = (channelId, token, rootId) => {
+    if (checked.has(token) || ended.has(token)) return;
+    const current = session();
+    if (typeof current?.read !== "function") return;
+    checked.add(token);
+    checking.add(token);
+    current
+      .read([{ kinds: [9], "#h": [channelId], "#e": [rootId], limit: 200 }], { signal: AbortSignal.timeout(10000) })
+      .then((events) => {
+        const over = `${SCREEN_SIGNAL}end ${token}`;
+        if (Array.isArray(events) && events.some((event) => typeof event?.content === "string" && event.content.startsWith(over))) ended.add(token);
+      })
+      .catch(() => checked.delete(token))
+      .finally(() => {
+        checking.delete(token);
+        changed();
+      });
+  };
   let sharing = null; // { token, channelId, rootId, stream, peers, bar }
   const viewing = new Map(); // token -> { pc, nonce, box, close }
 
@@ -5407,7 +5430,12 @@ function screenShare(ctx) {
     document.body.append(box);
     changed();
     say(t("연결하는 중…", "Connecting…"));
-    const fail = () =>
+    const fail = () => {
+      // Nobody answered: treat the share as over so its card stops offering it.
+      if (!view.answered && !ended.has(token)) {
+        ended.add(token);
+        changed();
+      }
       say(view.answered
         ? t(
           "공유하는 사람과 신호는 주고받았지만 두 컴퓨터가 직접 연결되지 않았습니다. 같은 사무실 망(같은 Wi-Fi나 유선, 또는 VPN)에 있는지 확인해 주세요.",
@@ -5417,6 +5445,7 @@ function screenShare(ctx) {
           "공유하는 사람의 응답이 없습니다. 공유가 끝났거나, 그쪽 플러그인이 꺼져 있을 수 있습니다.",
           "No answer from the sharer. The share may have ended, or their plugin may be off.",
         ));
+    };
     pc.addEventListener("track", (event) => {
       video.srcObject = event.streams[0] || new MediaStream([event.track]);
     });
@@ -5512,6 +5541,10 @@ function screenShare(ctx) {
     if (mine && messageId && !sharing.rootId) sharing.rootId = messageId;
     const over = ended.has(token);
     const open = viewing.has(token);
+    React.useEffect(() => {
+      if (!mine && channelId && token && messageId) checkEnded(channelId, token, messageId);
+    }, [token, messageId]);
+    const waiting = checking.has(token);
     const label = mine
       ? t("내 화면을 공유하고 있습니다", "You're sharing your screen")
       : over
@@ -5525,7 +5558,11 @@ function screenShare(ctx) {
       mine
         ? h("button", { type: "button", onClick: stopShare }, t("공유 중지", "Stop sharing"))
         : !over && messageId && channelId && token
-          ? h("button", { type: "button", onClick: () => watch(channelId, token, messageId) }, open ? t("보는 중", "Watching") : t("화면 보기", "Watch"))
+          ? h(
+            "button",
+            { type: "button", disabled: waiting, onClick: () => watch(channelId, token, messageId) },
+            waiting ? t("확인 중…", "Checking…") : open ? t("보는 중", "Watching") : t("화면 보기", "Watch"),
+          )
           : null,
     );
   }
