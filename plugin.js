@@ -284,6 +284,7 @@ const MENTION_CHIP = {
   hover: "rgba(29, 155, 209, 0.2)",
   text: "#1264A3",
   textDark: "#1D9BD1",
+  // A mention of you, and the @here / @channel highlight (Slack's yellow).
   selfBg: "rgba(242, 199, 68, 0.4)",
   selfHover: "rgba(242, 199, 68, 0.6)",
 };
@@ -2222,8 +2223,8 @@ ${Object.entries(FILE_KIND_COLORS).map(([kind, color]) => `.slack-pending-kind[d
 .slack-dm-menu-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .slack-dm-menu-item[data-unread] .slack-dm-menu-name { font-weight: ${UNREAD_WEIGHT}; }
 
-/* @mentions in messages: Slack's light blue chip with blue text, and
-   yellow when it mentions you (Buzz: a black pill). */
+/* @mentions in messages: Slack's light blue chip with blue text; a mention
+   of you keeps the blue text on yellow (Buzz: a black pill). */
 [data-mention-kind] {
   border-radius: 3px !important;
   corner-shape: round !important;
@@ -2234,12 +2235,13 @@ ${Object.entries(FILE_KIND_COLORS).map(([kind, color]) => `.slack-pending-kind[d
   --link-text: ${MENTION_CHIP.text};
 }
 [data-mention-kind]:hover { background: ${MENTION_CHIP.hover} !important; text-decoration: none !important; }
-[data-mention-kind][data-mention-self] {
-  background: ${MENTION_CHIP.selfBg} !important;
-  color: var(--text-standard) !important;
-}
+[data-mention-kind][data-mention-self] { background: ${MENTION_CHIP.selfBg} !important; }
 [data-mention-kind][data-mention-self]:hover { background: ${MENTION_CHIP.selfHover} !important; }
-:root[data-color-mode="dark"] [data-mention-kind]:not([data-mention-self]) { color: ${MENTION_CHIP.textDark} !important; }
+:root[data-color-mode="dark"] [data-mention-kind] { color: ${MENTION_CHIP.textDark} !important; }
+/* Slack writes "@name" with no picture. Buzz leads the name with the
+   person's picture (or an @ icon); show a plain "@" instead. */
+[data-mention-kind] [role="img"] > * { display: none !important; }
+[data-mention-kind] [role="img"]::before { content: "@"; }
 /* The same chip for a person or agent while it is being written in the
    message box: Slack shows "@name" in blue on light blue, with no picture.
    @here/@channel are another kind and keep Buzz's look; so does a grey
