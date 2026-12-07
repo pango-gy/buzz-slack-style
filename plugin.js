@@ -2122,6 +2122,16 @@ ${Object.entries(FILE_KIND_COLORS).map(([kind, color]) => `.slack-pending-kind[d
 /* Screen sharing (screenShare): the share's card, the sharer's bar, the
    viewer's window and the huddle bar's button. */
 [data-message-id][data-slack-screen-signal] { display: none !important; }
+/* The share's message: its link and the hidden replies' count give way to the card. */
+[data-message-id]:has(.slack-screen-card) :is([data-thread-summary], a[href*="screen-share.invalid"]) { display: none !important; }
+[data-message-id]:has(.slack-screen-card) :is(span, svg):has(+ a[href*="screen-share.invalid"]) { display: none !important; }
+/* Buzz's own button styles can hide a plain button's picture; keep ours. */
+:is(.slack-screen-huddle-button, .slack-screen-viewer-bar button, .slack-screen-card-icon, .slack-screen-bar) svg {
+  display: block !important; width: 16px !important; height: 16px !important;
+  flex: none; stroke: currentColor !important; fill: none !important; visibility: visible !important; opacity: 1 !important;
+}
+.slack-screen-viewer-bar button { color: #fff !important; }
+.slack-screen-bar button { color: #fff !important; }
 .slack-screen-card {
   display: flex; align-items: center; gap: 10px; max-width: 420px;
   margin-top: 4px; padding: 10px 12px;
@@ -5165,6 +5175,29 @@ function screenShare(ctx) {
         resolve();
       });
     });
+  // Without camera or microphone access WebKit (Buzz on Mac) hides the
+  // computer's own address behind a .local name that other Macs often can't
+  // look up, and with no outside server that address is the only way in. A
+  // short microphone grant while connecting lets it share the real one; the
+  // microphone is let go once connected or given up.
+  const revealAddress = async () => {
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: true });
+    } catch {
+      return null;
+    }
+  };
+  const releaseWhenSettled = (pc, mic) => {
+    if (!mic) return;
+    const release = () => {
+      clearTimeout(timer);
+      mic.getTracks().forEach((track) => track.stop());
+    };
+    const timer = setTimeout(release, SCREEN_WAIT_MS + 5000);
+    pc.addEventListener("connectionstatechange", () => {
+      if (["connected", "failed", "closed"].includes(pc.connectionState)) release();
+    });
+  };
   const signal = async (channelId, rootId, type, token, nonce, payload = "-") => {
     const content = `${SCREEN_SIGNAL}${type} ${token} ${nonce} ${rootId} ${payload}`;
     if (content.length > 4000) throw new Error("too long");
@@ -5174,7 +5207,7 @@ function screenShare(ctx) {
   // Sharer --------------------------------------------------------------
   const paintBar = () => {
     if (!sharing) return;
-    const watching = [...sharing.peers.values()].filter((pc) => pc.connectionState === "connected").length;
+    const watching = [...sharing.peers.values()].filter((pc) => pc?.connectionState === "connected").length;
     sharing.bar.querySelector(".slack-screen-bar-text").textContent = t(
       `화면 공유 중 · 보는 사람 ${watching}명`,
       `Sharing your screen · ${watching} watching`,
@@ -5185,7 +5218,7 @@ function screenShare(ctx) {
     if (!share) return;
     sharing = null;
     share.stream.getTracks().forEach((track) => track.stop());
-    share.peers.forEach((pc) => pc.close());
+    share.peers.forEach((pc) => pc?.close());
     share.bar.remove();
     if (share.rootId) signal(share.channelId, share.rootId, "end", share.token, "-").catch(() => {});
     ended.add(share.token);
@@ -5239,7 +5272,10 @@ function screenShare(ctx) {
     const share = sharing;
     if (!share || share.peers.has(nonce)) return;
     share.rootId ||= rootId;
+    share.peers.set(nonce, null);
+    const mic = await revealAddress();
     const pc = new RTCPeerConnection({ iceServers: [] });
+    releaseWhenSettled(pc, mic);
     share.peers.set(nonce, pc);
     pc.addEventListener("connectionstatechange", () => {
       if (["failed", "closed"].includes(pc.connectionState)) share.peers.delete(nonce);
@@ -5253,6 +5289,7 @@ function screenShare(ctx) {
       await signal(message.channelId, rootId, "answer", share.token, nonce, await pack(pc.localDescription.sdp));
     } catch {
       pc.close();
+      mic?.getTracks().forEach((track) => track.stop());
       share.peers.delete(nonce);
     }
   };
@@ -5262,7 +5299,9 @@ function screenShare(ctx) {
     const open = viewing.get(token);
     if (open) return open.box.focus();
     const nonce = randomId();
+    const mic = await revealAddress();
     const pc = new RTCPeerConnection({ iceServers: [] });
+    releaseWhenSettled(pc, mic);
     const box = document.createElement("div");
     box.className = "slack-screen-viewer";
     box.tabIndex = -1;
@@ -5314,15 +5353,21 @@ function screenShare(ctx) {
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
     });
-    viewing.set(token, { pc, nonce, box, close });
+    const view = { pc, nonce, box, close, answered: false };
+    viewing.set(token, view);
     document.body.append(box);
     changed();
     say(t("연결하는 중…", "Connecting…"));
     const fail = () =>
-      say(t(
-        "연결하지 못했습니다. 공유가 끝났거나, 같은 사무실 망(또는 VPN)에 있지 않을 수 있습니다.",
-        "Couldn't connect. The share may have ended, or you may not be on the same office network or VPN.",
-      ));
+      say(view.answered
+        ? t(
+          "공유하는 사람과 신호는 주고받았지만 두 컴퓨터가 직접 연결되지 않았습니다. 같은 사무실 망(같은 Wi-Fi나 유선, 또는 VPN)에 있는지 확인해 주세요.",
+          "Reached the sharer, but the two computers couldn't connect directly. Check that you're on the same office network (same Wi-Fi or wired, or VPN).",
+        )
+        : t(
+          "공유하는 사람의 응답이 없습니다. 공유가 끝났거나, 그쪽 플러그인이 꺼져 있을 수 있습니다.",
+          "No answer from the sharer. The share may have ended, or their plugin may be off.",
+        ));
     pc.addEventListener("track", (event) => {
       video.srcObject = event.streams[0] || new MediaStream([event.track]);
     });
@@ -5349,6 +5394,7 @@ function screenShare(ctx) {
     const view = viewing.get(token);
     if (type === "answer" && view?.nonce === nonce && view.pc.signalingState === "have-local-offer") {
       try {
+        view.answered = true;
         await view.pc.setRemoteDescription({ type: "answer", sdp: await unpack(payload) });
       } catch {}
     } else if (type === "end") {
