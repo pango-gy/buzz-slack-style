@@ -5117,6 +5117,7 @@ const SCREEN_SHARE = true;
 const SCREEN_HOST = "screen-share.invalid";
 const SCREEN_SIGNAL = "slack-screen:v1:";
 const SCREEN_WAIT_MS = 15000;
+const SCREEN_MAX_BITRATE = 8_000_000;
 const isScreenLink = (url) => {
   try {
     return new URL(url).hostname === SCREEN_HOST;
@@ -5244,12 +5245,17 @@ function screenShare(ctx) {
     }
     let stream;
     try {
-      stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false });
+      stream = await navigator.mediaDevices.getDisplayMedia({
+        video: { width: { ideal: 2560 }, height: { ideal: 1600 }, frameRate: { ideal: 15, max: 30 } },
+        audio: false,
+      });
     } catch (error) {
       if (error?.name !== "NotAllowedError" && error?.name !== "AbortError")
         window.alert(t(`화면을 캡처하지 못했습니다. (${error?.name || error})`, `Couldn't capture the screen. (${error?.name || error})`));
       return;
     }
+    // A screen is mostly text: keep it sharp and let motion drop frames.
+    for (const track of stream.getVideoTracks()) if ("contentHint" in track) track.contentHint = "detail";
     const token = randomId();
     const bar = document.createElement("div");
     bar.className = "slack-screen-bar";
@@ -5291,6 +5297,19 @@ function screenShare(ctx) {
       for (const track of share.stream.getTracks()) pc.addTrack(track, share.stream);
       await pc.setRemoteDescription({ type: "offer", sdp: await unpack(payload) });
       await pc.setLocalDescription(await pc.createAnswer());
+      // WebRTC starts a screen at a low bitrate and shrinks it to keep up;
+      // on an office network there is room for full size and sharp text.
+      for (const sender of pc.getSenders()) {
+        if (sender.track?.kind !== "video") continue;
+        const params = sender.getParameters();
+        params.degradationPreference = "maintain-resolution";
+        params.encodings = (params.encodings?.length ? params.encodings : [{}]).map((encoding) => ({
+          ...encoding,
+          maxBitrate: SCREEN_MAX_BITRATE,
+          scaleResolutionDownBy: 1,
+        }));
+        await sender.setParameters(params).catch(() => {});
+      }
       await gathered(pc);
       await signal(message.channelId, rootId, "answer", share.token, nonce, await pack(pc.localDescription.sdp));
     } catch {
@@ -5456,6 +5475,9 @@ function screenShare(ctx) {
     React.useSyncExternalStore(subscribe, () => version);
     const [, , channelId, token] = new URL(url).pathname.split("/");
     const mine = sharing?.token === token;
+    // The sharer learns its share message's id here, so stopping can post
+    // "ended" under it even when nobody has watched yet.
+    if (mine && messageId && !sharing.rootId) sharing.rootId = messageId;
     const over = ended.has(token);
     const open = viewing.has(token);
     const label = mine
@@ -5542,9 +5564,19 @@ function screenShare(ctx) {
   };
   // Signal replies stay out of sight: rows that hold one are hidden.
   const hideSignals = () => {
+    let over = false;
     for (const row of document.querySelectorAll("[data-message-id]:not([data-slack-screen-signal])")) {
-      if (row.textContent.includes(SCREEN_SIGNAL)) row.setAttribute("data-slack-screen-signal", "");
+      const text = row.textContent;
+      if (!text.includes(SCREEN_SIGNAL)) continue;
+      row.setAttribute("data-slack-screen-signal", "");
+      // An "ended" reply seen in an open thread ends that share's card too.
+      const end = new RegExp(`${SCREEN_SIGNAL}end (\\w+)`).exec(text);
+      if (end && !ended.has(end[1])) {
+        ended.add(end[1]);
+        over = true;
+      }
     }
+    if (over) changed();
   };
   ctx.effect(() => {
     let queued = false;
