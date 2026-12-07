@@ -2118,6 +2118,62 @@ ${Object.entries(FILE_KIND_COLORS).map(([kind, color]) => `.slack-pending-kind[d
   font-size: 15px;
 }
 .slack-file-viewer-frame { width: 100%; height: 100%; border: 0; background: #fff; }
+
+/* Screen sharing (screenShare): the share's card, the sharer's bar, the
+   viewer's window and the huddle bar's button. */
+[data-message-id][data-slack-screen-signal] { display: none !important; }
+.slack-screen-card {
+  display: flex; align-items: center; gap: 10px; max-width: 420px;
+  margin-top: 4px; padding: 10px 12px;
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.13)); border-radius: 8px; corner-shape: round;
+  font-size: 14px;
+}
+.slack-screen-card-icon { display: inline-flex; color: var(--text-subtle); }
+.slack-screen-card-label { flex: 1; min-width: 0; font-weight: 600; }
+.slack-screen-card button, .slack-screen-bar button {
+  height: 28px; padding: 0 12px; border-radius: 6px; corner-shape: round; cursor: pointer;
+  border: 1px solid var(--border, rgba(0, 0, 0, 0.2)); background: transparent; color: inherit;
+  font-size: 13px; font-weight: 600;
+}
+.slack-screen-bar {
+  position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%);
+  z-index: var(--layer-popover, 1000);
+  display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px;
+  border-radius: 10px; corner-shape: round; background: #1A1D21; color: #fff;
+  font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+.slack-screen-bar button { border-color: rgba(255, 255, 255, 0.3); background: #E01E5A; border-color: #E01E5A; color: #fff; }
+.slack-screen-viewer {
+  position: fixed; right: 24px; bottom: 24px; width: 640px; height: 420px;
+  min-width: 280px; min-height: 180px; resize: both; overflow: hidden;
+  z-index: var(--layer-popover, 1000);
+  display: flex; flex-direction: column;
+  border-radius: 10px; corner-shape: round; background: #1A1D21; color: #fff;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); outline: none;
+}
+.slack-screen-viewer-bar {
+  display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px;
+  font-size: 13px; font-weight: 600; cursor: move; user-select: none;
+}
+.slack-screen-viewer-bar span { flex: 1; }
+.slack-screen-viewer-bar button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: #fff; cursor: pointer;
+}
+.slack-screen-viewer-bar button:hover { background: rgba(255, 255, 255, 0.12); }
+.slack-screen-viewer-body { position: relative; flex: 1; min-height: 0; background: #000; }
+.slack-screen-viewer-body video { width: 100%; height: 100%; object-fit: contain; display: block; }
+.slack-screen-viewer-status {
+  position: absolute; inset: 0; margin: 0; padding: 24px;
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  font-size: 14px; color: rgba(255, 255, 255, 0.85);
+}
+.slack-screen-viewer-status[hidden] { display: none; }
+.slack-screen-huddle-button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer;
+}
+.slack-screen-huddle-button[data-sharing] { background: #2BAC76; color: #fff; }
 .slack-file-viewer-text {
   align-self: stretch; width: 100%; margin: 0; padding: 20px 24px; overflow: auto;
   font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word;
@@ -2703,6 +2759,7 @@ const TRANSLATIONS = LANG === "en" ? {} : {
   "Leave huddle": "허들 나가기",
   "Start a huddle": "허들 시작",
   "Start a huddle?": "허들을 시작할까요?",
+  "Start huddle": "허들 시작",
   "Your microphone will turn on, and others in this conversation can join.": "마이크가 켜지고, 이 대화의 다른 사람들도 참가할 수 있습니다.",
   "Connecting to Huddle…": "허들에 연결하는 중…",
   "Cancel Huddle connection": "허들 연결 취소",
@@ -5019,6 +5076,400 @@ function huddleWithoutMic(ctx) {
   });
 }
 
+// Screen sharing, a trial. Buzz huddles carry sound only, so the picture
+// goes straight from the sharer's computer to each viewer's over WebRTC,
+// with no server in between (no STUN or TURN): it connects only when the
+// two computers can reach each other, as on one office network. The
+// connection details travel as hidden replies under the share's message in
+// Buzz itself. Sharing starts from the huddle bar's screen button; viewers
+// press "화면 보기" on the share's message. Everyone needs this plugin.
+const SCREEN_SHARE = true;
+const SCREEN_HOST = "screen-share.invalid";
+const SCREEN_SIGNAL = "slack-screen:v1:";
+const SCREEN_WAIT_MS = 15000;
+const isScreenLink = (url) => {
+  try {
+    return new URL(url).hostname === SCREEN_HOST;
+  } catch {
+    return false;
+  }
+};
+const SCREEN_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
+
+function screenShare(ctx) {
+  const conversation = ctx.conversation;
+  if (!SCREEN_SHARE || typeof conversation?.registerLinkPreview !== "function" || typeof RTCPeerConnection !== "function") return;
+  const React = ctx.react;
+  const h = React.createElement;
+  const session = () => {
+    const relay = ctx.relay.snapshot();
+    return relay?.status === "ready" ? relay.session : null;
+  };
+  const randomId = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) => b.toString(16).padStart(2, "0")).join("");
+
+  // Cards re-read this when a share starts, ends or is watched.
+  const listeners = new Set();
+  let version = 0;
+  const changed = () => {
+    version++;
+    listeners.forEach((listener) => listener());
+  };
+  const subscribe = (listener) => {
+    listeners.add(listener);
+    return () => listeners.delete(listener);
+  };
+  const ended = new Set();
+  let sharing = null; // { token, channelId, rootId, stream, peers, bar }
+  const viewing = new Map(); // token -> { pc, nonce, box, close }
+
+  // A session description is several kilobytes; Buzz hands plugins at most
+  // 4,096 characters of a new message, so it is compressed first.
+  const pack = async (text) => {
+    const bytes = new TextEncoder().encode(text);
+    const data = typeof CompressionStream === "function"
+      ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream("deflate-raw"))).arrayBuffer())
+      : bytes;
+    let raw = "";
+    data.forEach((b) => (raw += String.fromCharCode(b)));
+    return (typeof CompressionStream === "function" ? "z" : "p") + btoa(raw);
+  };
+  const unpack = async (packed) => {
+    const raw = atob(packed.slice(1));
+    const bytes = Uint8Array.from(raw, (ch) => ch.charCodeAt(0));
+    const data = packed[0] === "z"
+      ? new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer())
+      : bytes;
+    return new TextDecoder().decode(data);
+  };
+  const gathered = (pc) =>
+    new Promise((resolve) => {
+      if (pc.iceGatheringState === "complete") return resolve();
+      const timer = setTimeout(resolve, 3000);
+      pc.addEventListener("icegatheringstatechange", () => {
+        if (pc.iceGatheringState !== "complete") return;
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  const signal = async (channelId, rootId, type, token, nonce, payload = "-") => {
+    const content = `${SCREEN_SIGNAL}${type} ${token} ${nonce} ${rootId} ${payload}`;
+    if (content.length > 4000) throw new Error("too long");
+    await session()?.messages?.reply(channelId, rootId, content);
+  };
+
+  // Sharer --------------------------------------------------------------
+  const paintBar = () => {
+    if (!sharing) return;
+    const watching = [...sharing.peers.values()].filter((pc) => pc.connectionState === "connected").length;
+    sharing.bar.querySelector(".slack-screen-bar-text").textContent = t(
+      `화면 공유 중 · 보는 사람 ${watching}명`,
+      `Sharing your screen · ${watching} watching`,
+    );
+  };
+  const stopShare = () => {
+    const share = sharing;
+    if (!share) return;
+    sharing = null;
+    share.stream.getTracks().forEach((track) => track.stop());
+    share.peers.forEach((pc) => pc.close());
+    share.bar.remove();
+    if (share.rootId) signal(share.channelId, share.rootId, "end", share.token, "-").catch(() => {});
+    ended.add(share.token);
+    changed();
+  };
+  const startShare = async () => {
+    if (sharing) return stopShare();
+    const focus = ctx.reflect?.get?.("conversationFocus")?.snapshot?.();
+    const current = session();
+    if (!focus?.channelId || !current?.messages) {
+      window.alert(t("화면을 공유할 채널이나 대화를 먼저 여세요.", "Open the channel or chat to share your screen in first."));
+      return;
+    }
+    if (!navigator.mediaDevices?.getDisplayMedia) {
+      window.alert(t("이 컴퓨터의 Buzz에서는 화면을 캡처할 수 없습니다.", "Buzz can't capture the screen on this computer."));
+      return;
+    }
+    let stream;
+    try {
+      stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: { ideal: 15, max: 30 } }, audio: false });
+    } catch (error) {
+      if (error?.name !== "NotAllowedError" && error?.name !== "AbortError")
+        window.alert(t(`화면을 캡처하지 못했습니다. (${error?.name || error})`, `Couldn't capture the screen. (${error?.name || error})`));
+      return;
+    }
+    const token = randomId();
+    const bar = document.createElement("div");
+    bar.className = "slack-screen-bar";
+    bar.innerHTML = `${SCREEN_ICON}<span class="slack-screen-bar-text"></span>`;
+    const stop = document.createElement("button");
+    stop.type = "button";
+    stop.textContent = t("공유 중지", "Stop sharing");
+    stop.addEventListener("click", stopShare);
+    bar.append(stop);
+    sharing = { token, channelId: focus.channelId, rootId: "", stream, peers: new Map(), bar };
+    for (const track of stream.getVideoTracks()) track.addEventListener("ended", stopShare);
+    document.body.append(bar);
+    paintBar();
+    changed();
+    try {
+      await current.messages.send(
+        focus.channelId,
+        `${t("🖥️ 화면을 공유하고 있습니다. 보려면 Slack Style 플러그인이 필요합니다.", "🖥️ Sharing my screen. Watching needs the Slack Style plugin.")}\nhttps://${SCREEN_HOST}/v1/${focus.channelId}/${token}`,
+      );
+    } catch (error) {
+      window.alert(t("공유 메시지를 보내지 못했습니다.", "Couldn't post the share message."));
+      stopShare();
+    }
+  };
+  const answer = async (message, nonce, rootId, payload) => {
+    const share = sharing;
+    if (!share || share.peers.has(nonce)) return;
+    share.rootId ||= rootId;
+    const pc = new RTCPeerConnection({ iceServers: [] });
+    share.peers.set(nonce, pc);
+    pc.addEventListener("connectionstatechange", () => {
+      if (["failed", "closed"].includes(pc.connectionState)) share.peers.delete(nonce);
+      paintBar();
+    });
+    try {
+      for (const track of share.stream.getTracks()) pc.addTrack(track, share.stream);
+      await pc.setRemoteDescription({ type: "offer", sdp: await unpack(payload) });
+      await pc.setLocalDescription(await pc.createAnswer());
+      await gathered(pc);
+      await signal(message.channelId, rootId, "answer", share.token, nonce, await pack(pc.localDescription.sdp));
+    } catch {
+      pc.close();
+      share.peers.delete(nonce);
+    }
+  };
+
+  // Viewer --------------------------------------------------------------
+  const watch = async (channelId, token, rootId) => {
+    const open = viewing.get(token);
+    if (open) return open.box.focus();
+    const nonce = randomId();
+    const pc = new RTCPeerConnection({ iceServers: [] });
+    const box = document.createElement("div");
+    box.className = "slack-screen-viewer";
+    box.tabIndex = -1;
+    box.setAttribute("role", "dialog");
+    box.setAttribute("aria-label", t("공유 화면", "Shared screen"));
+    box.innerHTML = `<div class="slack-screen-viewer-bar">${SCREEN_ICON}<span>${t("공유 화면", "Shared screen")}</span></div><div class="slack-screen-viewer-body"><video autoplay playsinline muted></video><p class="slack-screen-viewer-status"></p></div>`;
+    const bar = box.firstChild;
+    const video = box.querySelector("video");
+    const status = box.querySelector(".slack-screen-viewer-status");
+    const say = (text) => {
+      status.textContent = text;
+      status.hidden = !text;
+    };
+    const button = (label, path, run) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.title = label;
+      b.setAttribute("aria-label", label);
+      b.innerHTML = `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${path}"/></svg>`;
+      b.addEventListener("click", run);
+      bar.append(b);
+    };
+    let timer = 0;
+    const close = () => {
+      clearTimeout(timer);
+      pc.close();
+      box.remove();
+      viewing.delete(token);
+      changed();
+    };
+    button(t("전체 화면", "Full screen"), "M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5", () => box.requestFullscreen?.());
+    button(t("닫기", "Close"), "M6 6l12 12M18 6 6 18", close);
+    // Drag by the bar.
+    bar.addEventListener("pointerdown", (event) => {
+      if (event.target.closest("button")) return;
+      const start = box.getBoundingClientRect();
+      const dx = event.clientX - start.left;
+      const dy = event.clientY - start.top;
+      const move = (e) => {
+        box.style.left = `${Math.max(0, e.clientX - dx)}px`;
+        box.style.top = `${Math.max(0, e.clientY - dy)}px`;
+        box.style.right = "auto";
+        box.style.bottom = "auto";
+      };
+      const up = () => {
+        window.removeEventListener("pointermove", move);
+        window.removeEventListener("pointerup", up);
+      };
+      window.addEventListener("pointermove", move);
+      window.addEventListener("pointerup", up);
+    });
+    viewing.set(token, { pc, nonce, box, close });
+    document.body.append(box);
+    changed();
+    say(t("연결하는 중…", "Connecting…"));
+    const fail = () =>
+      say(t(
+        "연결하지 못했습니다. 공유가 끝났거나, 같은 사무실 망(또는 VPN)에 있지 않을 수 있습니다.",
+        "Couldn't connect. The share may have ended, or you may not be on the same office network or VPN.",
+      ));
+    pc.addEventListener("track", (event) => {
+      video.srcObject = event.streams[0] || new MediaStream([event.track]);
+    });
+    pc.addEventListener("connectionstatechange", () => {
+      if (pc.connectionState === "connected") {
+        clearTimeout(timer);
+        say("");
+      } else if (pc.connectionState === "failed") fail();
+      else if (pc.connectionState === "disconnected") say(t("연결이 끊어졌습니다.", "Disconnected."));
+    });
+    try {
+      pc.addTransceiver("video", { direction: "recvonly" });
+      await pc.setLocalDescription(await pc.createOffer());
+      await gathered(pc);
+      await signal(channelId, rootId, "offer", token, nonce, await pack(pc.localDescription.sdp));
+      timer = setTimeout(() => {
+        if (pc.connectionState !== "connected") fail();
+      }, SCREEN_WAIT_MS);
+    } catch {
+      fail();
+    }
+  };
+  const received = async (message, type, token, nonce, payload) => {
+    const view = viewing.get(token);
+    if (type === "answer" && view?.nonce === nonce && view.pc.signalingState === "have-local-offer") {
+      try {
+        await view.pc.setRemoteDescription({ type: "answer", sdp: await unpack(payload) });
+      } catch {}
+    } else if (type === "end") {
+      ended.add(token);
+      changed();
+      if (view) {
+        const status = view.box.querySelector(".slack-screen-viewer-status");
+        status.textContent = t("화면 공유가 끝났습니다.", "The screen share ended.");
+        status.hidden = false;
+      }
+    }
+  };
+
+  // Signals arrive as new messages; each is "type token nonce root payload".
+  ctx.effect(() => {
+    let current = null;
+    let stopIncoming = null;
+    let timer = 0;
+    const onMessages = (messages) => {
+      for (const message of messages) {
+        const text = message.previewContent || "";
+        if (!text.startsWith(SCREEN_SIGNAL)) continue;
+        const [type, token, nonce, rootId, payload] = text.slice(SCREEN_SIGNAL.length).trim().split(/\s+/);
+        if (type === "offer" && sharing?.token === token && message.authorId !== current?.viewer) answer(message, nonce, rootId, payload);
+        else received(message, type, token, nonce, payload);
+      }
+    };
+    const attach = () => {
+      const next = session();
+      if (next === current) return;
+      stopIncoming?.();
+      stopIncoming = null;
+      current = next;
+      if (typeof next?.subscribeIncoming === "function") stopIncoming = next.subscribeIncoming(onMessages);
+    };
+    // Never subscribe from inside Buzz's own listener; wait a tick.
+    const stopRelay = ctx.relay.subscribe(() => {
+      clearTimeout(timer);
+      timer = setTimeout(attach, 0);
+    });
+    attach();
+    return () => {
+      clearTimeout(timer);
+      stopRelay?.();
+      stopIncoming?.();
+      stopShare();
+      [...viewing.values()].forEach((view) => view.close());
+    };
+  });
+
+  // The share's message: a card with "화면 보기" in place of its link.
+  function ScreenCard({ url, messageId }) {
+    React.useSyncExternalStore(subscribe, () => version);
+    const [, , channelId, token] = new URL(url).pathname.split("/");
+    const mine = sharing?.token === token;
+    const over = ended.has(token);
+    const open = viewing.has(token);
+    const label = mine
+      ? t("내 화면을 공유하고 있습니다", "You're sharing your screen")
+      : over
+        ? t("화면 공유가 끝났습니다", "The screen share ended")
+        : t("화면 공유", "Screen share");
+    return h(
+      "div",
+      { className: "slack-screen-card" },
+      h("span", { className: "slack-screen-card-icon", dangerouslySetInnerHTML: { __html: SCREEN_ICON } }),
+      h("span", { className: "slack-screen-card-label" }, label),
+      mine
+        ? h("button", { type: "button", onClick: stopShare }, t("공유 중지", "Stop sharing"))
+        : !over && messageId && channelId && token
+          ? h("button", { type: "button", onClick: () => watch(channelId, token, messageId) }, open ? t("보는 중", "Watching") : t("화면 보기", "Watch"))
+          : null,
+    );
+  }
+  conversation.registerLinkPreview({
+    id: "slack-screen-share",
+    title: t("화면 공유", "Screen share"),
+    order: 0,
+    matches: isScreenLink,
+    component: ScreenCard,
+  });
+
+  // A screen button in the huddle bar, before Leave.
+  const addButton = () => {
+    const leave = document.querySelector("[data-huddle-leave]");
+    if (!leave) return;
+    let button = leave.parentElement.querySelector(".slack-screen-huddle-button");
+    if (!button) {
+      button = document.createElement("button");
+      button.type = "button";
+      button.className = "slack-screen-huddle-button";
+      button.innerHTML = SCREEN_ICON;
+      button.addEventListener("click", (event) => {
+        event.stopPropagation();
+        startShare();
+      });
+      leave.before(button);
+    }
+    const label = sharing ? t("화면 공유 중지", "Stop sharing your screen") : t("화면 공유", "Share your screen");
+    if (button.title !== label) {
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.toggleAttribute("data-sharing", !!sharing);
+    }
+  };
+  // Signal replies stay out of sight: rows that hold one are hidden.
+  const hideSignals = () => {
+    for (const row of document.querySelectorAll("[data-message-id]:not([data-slack-screen-signal])")) {
+      if (row.textContent.includes(SCREEN_SIGNAL)) row.setAttribute("data-slack-screen-signal", "");
+    }
+  };
+  ctx.effect(() => {
+    let queued = false;
+    const run = () => {
+      queued = false;
+      addButton();
+      hideSignals();
+    };
+    const observer = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(run);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    const stop = subscribe(() => requestAnimationFrame(addButton));
+    run();
+    return () => {
+      observer.disconnect();
+      stop();
+      document.querySelectorAll(".slack-screen-huddle-button").forEach((el) => el.remove());
+      document.querySelectorAll("[data-slack-screen-signal]").forEach((el) => el.removeAttribute("data-slack-screen-signal"));
+    };
+  });
+}
+
 function selfDmRow(ctx) {
   const relay = ctx.relay;
   if (!SELF_DM || !relay?.snapshot) return;
@@ -6812,7 +7263,7 @@ function linkPreviewCards(ctx) {
     title: t("링크 미리보기", "Link preview"),
     // Other plugins' cards for their own links (GitHub and so on) win.
     order: 100,
-    matches: https,
+    matches: (url) => https(url) && !isScreenLink(url),
     component: SlackLinkCard,
   });
   // Buzz offers only links written with https:// to link previews. A link
@@ -8165,6 +8616,7 @@ export function apply(ctx) {
   hiddenDmRows(ctx);
   selfDmRow(ctx);
   huddleWithoutMic(ctx);
+  screenShare(ctx);
   unreadsInPlace(ctx);
   draftMarks(ctx);
   dmUnreadCounts(ctx);

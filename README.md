@@ -104,6 +104,8 @@ buzz://plugin-install?repository=https%3A%2F%2Fgithub.com%2Fpango-gy%2Fbuzz-slac
 | `TRANSLATIONS` | 한글로 바꿀 메뉴 이름 (`"영어": "한글"`) |
 | `ACTIVITY_ROWS`, `HIDE_ACTIVITY_ROW` | 사이드바 맨 위 바로가기와 순서, Buzz 기본 내 활동 줄 숨김 |
 | `HUDDLES`, `HUDDLES_LABEL` | 허들 줄과 최근 허들 화면 |
+| `SCREEN_SHARE` | 화면 공유 시험판: 허들 막대의 화면 버튼으로 공유하고, 공유 메시지의 "화면 보기"로 봅니다. 외부 서버 없이 컴퓨터끼리 직접 연결하므로 같은 사무실 망이나 VPN에서만 됩니다. 보는 사람도 이 플러그인이 필요합니다. |
+| `HUDDLE_WITHOUT_MIC` | 마이크가 없는 컴퓨터도 허들에 들어가 들을 수 있게 무음 마이크를 대신 넘깁니다 |
 | `DOCK_APPS`, `DOCK_ORDER`, `DOCK_RENAMES`, `DOCK_ICON_OVERRIDES` | 왼쪽 앱 줄 버튼, 순서, 이름, 아이콘 |
 | `DOCK_LABELS`, `DOCK_TILE`, `DOCK_ICON` | 앱 줄 이름 표시, 아이콘 칸·아이콘 크기 |
 | `DOCK_NEW_BUTTON`, `DOCK_NEW_BUTTON_BOTTOM` | + 버튼을 왼쪽 앱 줄에 표시, 창 아래에서의 거리 |

@@ -104,6 +104,8 @@ All settings are constants near the top of `plugin.js`. After editing, reload th
 | `TRANSLATIONS` | Menu names to show in Korean (`"English": "한글"`) |
 | `ACTIVITY_ROWS`, `HIDE_ACTIVITY_ROW` | Shortcuts pinned at the top of the sidebar and their order; hide Buzz's own Activity row |
 | `HUDDLES`, `HUDDLES_LABEL` | The Huddles row and recent-huddles page |
+| `SCREEN_SHARE` | Screen sharing trial: share from the huddle bar's screen button, watch with "Watch" on the share's message. Computers connect directly with no outside server, so it works only on one office network or VPN. Viewers need this plugin too. |
+| `HUDDLE_WITHOUT_MIC` | Gives the huddle a silent microphone on a computer with none, so it can still join and listen |
 | `DOCK_APPS`, `DOCK_ORDER`, `DOCK_RENAMES`, `DOCK_ICON_OVERRIDES` | Left bar buttons, order, names and icons |
 | `DOCK_LABELS`, `DOCK_TILE`, `DOCK_ICON` | Left bar labels, icon tile and icon size |
 | `DOCK_NEW_BUTTON`, `DOCK_NEW_BUTTON_BOTTOM` | Show the + button in the left bar, and its distance from the window bottom |
