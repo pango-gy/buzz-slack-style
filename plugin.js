@@ -2696,6 +2696,37 @@ const TRANSLATIONS = LANG === "en" ? {} : {
   "Emoji reactions": "이모티콘 반응",
   "Expand diff": "diff 펼치기",
   Huddle: "허들",
+  Huddles: "허들",
+  "Huddle in progress": "허들 진행 중",
+  "Huddle ended": "허들 종료됨",
+  "Join huddle": "허들 참가",
+  "Leave huddle": "허들 나가기",
+  "Start a huddle": "허들 시작",
+  "Start a huddle?": "허들을 시작할까요?",
+  "Your microphone will turn on, and others in this conversation can join.": "마이크가 켜지고, 이 대화의 다른 사람들도 참가할 수 있습니다.",
+  "Connecting to Huddle…": "허들에 연결하는 중…",
+  "Cancel Huddle connection": "허들 연결 취소",
+  "Couldn't connect to Huddle": "허들에 연결하지 못했습니다",
+  "Couldn't update Huddle": "허들을 업데이트하지 못했습니다",
+  "The connection failed.": "연결하지 못했습니다.",
+  "Huddle audio unavailable": "허들 오디오를 사용할 수 없음",
+  "Huddle audio isn't available on this server. A relay administrator needs to check its configuration.": "이 서버에서는 허들 오디오를 쓸 수 없습니다. 릴레이 관리자가 설정을 확인해야 합니다.",
+  "This Huddle conversation is unavailable.": "이 허들 대화를 볼 수 없습니다.",
+  "Open Huddle window": "허들 창 열기",
+  "Show active Huddle": "진행 중인 허들 보기",
+  "Huddle members": "허들 참가자",
+  "Everyone in this Huddle": "이 허들의 모든 사람",
+  "People added here can join this Huddle and its thread. The original chat stays private.": "여기에 추가한 사람은 이 허들과 스레드에 참가할 수 있습니다. 원래 대화는 공개되지 않습니다.",
+  "Add someone": "사람 추가",
+  "Message this Huddle": "허들에 메시지 보내기",
+  "Agent voice stopped": "에이전트 음성이 멈췄습니다",
+  "Live transcript": "실시간 받아쓰기",
+  "No messages yet": "아직 메시지가 없습니다",
+  "Loading conversation…": "대화를 불러오는 중…",
+  Thread: "스레드",
+  Join: "참가",
+  Leave: "나가기",
+  Decline: "거절",
   "In a huddle": "허들 중",
   Inbox: "받은 편지함",
   Like: "좋아요",
@@ -3101,8 +3132,9 @@ const TRANSLATION_PATTERNS = LANG === "en" ? [] : [
   [/^Send with (\S+) Enter$/, "$1 Enter로 보내기"],
   [/^Enter adds a new line\. (\S+) Enter sends your message\.$/, "Enter는 줄바꿈, $1 Enter는 보내기입니다."],
 ];
-// Inside a message row only the thread summary ("4 replies") is translated.
-const TRANSLATE_INSIDE = "[data-thread-summary]";
+// Inside a message row only the thread summary ("4 replies") and a huddle
+// card ("Huddle in progress", "Open") are translated.
+const TRANSLATE_INSIDE = '[data-thread-summary], section:is([aria-label="Huddle"], [aria-label="Huddle ended"])';
 const SKIP_TEXT = "[data-highlight-surface], [data-composer-surface], [contenteditable], input, textarea, pre, code";
 
 function translateText(node) {
