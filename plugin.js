@@ -2384,7 +2384,7 @@ ${SIDEBAR} [data-channel-unread][data-slack-count] {
 ${SIDEBAR} [data-channel-unread][data-slack-count]::after { content: attr(data-slack-count); }
 ${SIDEBAR} [data-channel-sidebar-row]:has([data-slack-count]) :is([data-channel-priority], [data-channel-needs-you]) { display: none !important; }
 /* Replies in threads you follow wait in Threads, not on the channel row. */
-${SIDEBAR} [data-channel-sidebar-row][data-slack-thread-only="reply"] [data-channel-needs-you] { display: none !important; }
+${SIDEBAR} [data-slack-quiet-needs] { display: none !important; }
 
 /* Presence on sidebar pictures, as in Slack's DM list: a small dot at the
    bottom-right corner ringed in the sidebar color; green when active, a
@@ -6082,9 +6082,18 @@ function threadOnlyRows(ctx) {
       for (const row of document.querySelectorAll("[data-channel-sidebar-row]")) {
         const id = row.querySelector("[data-channel-id]")?.getAttribute("data-channel-id");
         const want = (id && threadOnly.get(id)) || null;
-        if (row.getAttribute("data-slack-thread-only") === want) continue;
-        if (want) row.setAttribute("data-slack-thread-only", want);
-        else row.removeAttribute("data-slack-thread-only");
+        if (row.getAttribute("data-slack-thread-only") !== want) {
+          if (want) row.setAttribute("data-slack-thread-only", want);
+          else row.removeAttribute("data-slack-thread-only");
+        }
+        // Buzz's "unread mentions" edge cue counts rows by this marker, so a
+        // row whose replies wait in Threads gives it up and the cue does not
+        // point at a row that shows nothing.
+        const quiet = want === "reply";
+        for (const mark of row.querySelectorAll(quiet ? "[data-channel-needs-you]" : "[data-slack-quiet-needs]")) {
+          mark.toggleAttribute("data-channel-needs-you", !quiet);
+          mark.toggleAttribute("data-slack-quiet-needs", quiet);
+        }
       }
     };
     const stop = watchAttention(ctx.relay, (session) => {
@@ -6114,6 +6123,10 @@ function threadOnlyRows(ctx) {
       stop();
       observer.disconnect();
       document.querySelectorAll("[data-slack-thread-only]").forEach((el) => el.removeAttribute("data-slack-thread-only"));
+      for (const mark of document.querySelectorAll("[data-slack-quiet-needs]")) {
+        mark.removeAttribute("data-slack-quiet-needs");
+        mark.setAttribute("data-channel-needs-you", "");
+      }
     };
   });
 }
