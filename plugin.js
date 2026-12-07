@@ -896,12 +896,14 @@ ${SIDEBAR} :is([data-channel-sidebar-row], nav.shell-pages) .navigation-item-lab
    whose only unread messages mention you (Buzz leaves those regular and
    shows just its dot). Stated outright
    because the section-title rule below otherwise wins inside 즐겨찾기
-   (Starred), whose rows sit differently from the other sections. */
-${SIDEBAR} :is([data-ordinary], [data-channel-sidebar-row]:has([data-channel-needs-you])):not([data-selected]) :is(.navigation-item-label, .navigation-item-label *) {
+   (Starred), whose rows sit differently from the other sections. A channel
+   whose only unread is in threads stays regular, as in Slack: those wait in
+   Threads (data-slack-thread-only, set by threadOnlyRows). */
+${SIDEBAR} :is([data-ordinary], [data-channel-sidebar-row]:not([data-slack-thread-only]):has([data-channel-needs-you])):not([data-selected]) :is(.navigation-item-label, .navigation-item-label *) {
   color: ${c.textStrong} !important;
   font-weight: ${UNREAD_WEIGHT} !important;
 }
-${SIDEBAR} :is([data-ordinary], [data-channel-sidebar-row]:has([data-channel-needs-you]))[data-selected] :is(.navigation-item-label, .navigation-item-label *) {
+${SIDEBAR} :is([data-ordinary], [data-channel-sidebar-row]:not([data-slack-thread-only]):has([data-channel-needs-you]))[data-selected] :is(.navigation-item-label, .navigation-item-label *) {
   color: ${c.selectedText} !important;
   font-weight: ${UNREAD_WEIGHT} !important;
 }
@@ -2381,6 +2383,8 @@ ${SIDEBAR} [data-channel-unread][data-slack-count] {
 }
 ${SIDEBAR} [data-channel-unread][data-slack-count]::after { content: attr(data-slack-count); }
 ${SIDEBAR} [data-channel-sidebar-row]:has([data-slack-count]) :is([data-channel-priority], [data-channel-needs-you]) { display: none !important; }
+/* Replies in threads you follow wait in Threads, not on the channel row. */
+${SIDEBAR} [data-channel-sidebar-row][data-slack-thread-only="reply"] [data-channel-needs-you] { display: none !important; }
 
 /* Presence on sidebar pictures, as in Slack's DM list: a small dot at the
    bottom-right corner ringed in the sidebar color; green when active, a
@@ -6064,27 +6068,93 @@ function dmUnreadCounts(ctx) {
   });
 }
 
+// Marks channel rows whose unread, as Buzz's inbox holds it, is all in
+// threads (replies in threads you follow, mentions inside a thread), so the
+// sidebar leaves them regular as Slack does, and hides the count when
+// nothing there mentions you. Opening the channel does not
+// read a thread, so without this a channel stayed bold after it was read.
+function threadOnlyRows(ctx) {
+  if (!ctx.relay?.snapshot) return;
+  ctx.effect(() => {
+    // channel id → "mention" when a thread mentions you, else "reply".
+    let threadOnly = new Map();
+    const paint = () => {
+      for (const row of document.querySelectorAll("[data-channel-sidebar-row]")) {
+        const id = row.querySelector("[data-channel-id]")?.getAttribute("data-channel-id");
+        const want = (id && threadOnly.get(id)) || null;
+        if (row.getAttribute("data-slack-thread-only") === want) continue;
+        if (want) row.setAttribute("data-slack-thread-only", want);
+        else row.removeAttribute("data-slack-thread-only");
+      }
+    };
+    const stop = watchAttention(ctx.relay, (session) => {
+      const dms = session ? directChannelIds(session) : new Set();
+      const thread = new Map();
+      const top = new Set();
+      for (const item of session?.unread?.inbox?.()?.items ?? []) {
+        if (!item?.channelId || !(item.unreadCount > 0 || item.manual) || dms.has(item.channelId)) continue;
+        if (!item.thread || item.manual) top.add(item.channelId);
+        else if (mentionsYou(item)) thread.set(item.channelId, "mention");
+        else if (!thread.has(item.channelId)) thread.set(item.channelId, "reply");
+      }
+      threadOnly = new Map([...thread].filter(([id]) => !top.has(id)));
+      paint();
+    });
+    let queued = false;
+    const observer = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        paint();
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      stop();
+      observer.disconnect();
+      document.querySelectorAll("[data-slack-thread-only]").forEach((el) => el.removeAttribute("data-slack-thread-only"));
+    };
+  });
+}
+
 // Slack's Dock icon shows a number; Buzz shows a dot unless a plugin gives it
 // a count (macOS only; needs a Buzz with notifications.dockBadge). The number
-// is the sum of the counts Buzz's own sidebar shows: what Activity holds
-// unread (DM messages, mentions of you, replies in threads you follow), per
-// conversation, leaving out muted ones and those a notification gate turns
-// off. Buzz keeps this in one "inbox" list, so one subscription covers it.
+// is what Activity holds unread, counted as Slack does (DM messages and
+// mentions of you; replies in threads you follow are left out), leaving out
+// muted conversations and those a notification gate turns off. Buzz keeps
+// this in one "inbox" list, so one subscription covers it.
 const DOCK_BADGE_COUNT = true;
 const DOCK_BADGE_SETTLE_MS = 150;
 // Recount at most this often while unread state keeps changing.
 const DOCK_BADGE_MIN_GAP_MS = 1000;
 
-// What waits on you, as Buzz's inbox counts it (DMs, mentions, replies in
-// threads you follow), without muted conversations. `allows`, when given,
+// DMs and group DMs, whose every unread message counts.
+function directChannelIds(session) {
+  try {
+    return new Set((session.channels?.list?.().channels ?? []).filter((c) => c?.channelType === "dm").map((c) => c.id));
+  } catch {
+    return new Set();
+  }
+}
+
+const mentionsYou = (item) => !!item?.mentioned || !!item?.messages?.some?.((m) => m?.mentioned);
+
+// What waits on you, as Slack counts it: DMs and mentions of you, without
+// muted conversations (Buzz's inbox also holds replies in threads you
+// follow; those are left out). `allows`, when given,
 // drops conversations Buzz would not alert for.
 function attentionCount(session, allows) {
   if (typeof session?.unread?.inbox !== "function") return 0;
   const prefs = session.sidebarPreferences?.snapshot?.();
   const muted = new Set(!prefs?.cached && Array.isArray(prefs?.data?.muted) ? prefs.data.muted : []);
+  const dms = directChannelIds(session);
   const counts = new Map();
   for (const item of session.unread.inbox()?.items ?? []) {
     if (!item?.channelId || !(item.unreadCount > 0 || item.manual)) continue;
+    // As in Slack, replies in a channel thread you follow wait in Threads
+    // without adding to the count; a mention of you there still counts.
+    if (item.thread && !item.manual && !dms.has(item.channelId) && !mentionsYou(item)) continue;
     // Marked unread with nothing counted still counts the one marked, as in Buzz.
     counts.set(item.channelId, (counts.get(item.channelId) ?? 0) + Math.max(item.unreadCount || 0, 1));
   }
@@ -8964,6 +9034,7 @@ export function apply(ctx) {
   unreadsInPlace(ctx);
   draftMarks(ctx);
   dmUnreadCounts(ctx);
+  threadOnlyRows(ctx);
   dockBadgeCount(ctx);
   dmSectionMenu(ctx);
   linkPreviewCards(ctx);
