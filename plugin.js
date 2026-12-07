@@ -2727,6 +2727,18 @@ const TRANSLATIONS = LANG === "en" ? {} : {
   Join: "참가",
   Leave: "나가기",
   Decline: "거절",
+  "Channel is archived": "보관된 채널입니다.",
+  "The microphone disconnected. Check your device and join again.": "마이크 연결이 끊어졌습니다. 장치를 확인하고 다시 참가하세요.",
+  "Microphone access is unavailable in this app.": "이 앱에서는 마이크를 쓸 수 없습니다.",
+  "This audio device does not support Huddle audio.": "이 오디오 장치는 허들 오디오를 지원하지 않습니다.",
+  "Huddle connection timed out": "허들 연결 시간이 초과되었습니다",
+  "Leave your current Huddle first": "지금 참가 중인 허들에서 먼저 나가세요",
+  "You no longer have access to this channel.": "이 채널에 더 이상 접근할 수 없습니다.",
+  "Connect to this channel before starting a Huddle.": "허들을 시작하려면 먼저 이 채널에 연결하세요.",
+  "The connection changed. Join the Huddle again when connected.": "연결이 바뀌었습니다. 연결되면 허들에 다시 참가하세요.",
+  "You must belong to this Huddle or its original chat to join": "이 허들이나 원래 대화의 참가자만 들어올 수 있습니다",
+  "Huddle authorization changed. Join again to reconnect.": "허들 권한이 바뀌었습니다. 다시 참가해 연결하세요.",
+  "Huddle authorization expired. Join again to reconnect.": "허들 권한이 만료되었습니다. 다시 참가해 연결하세요.",
   "In a huddle": "허들 중",
   Inbox: "받은 편지함",
   Like: "좋아요",
@@ -3130,6 +3142,8 @@ const TRANSLATION_PATTERNS = LANG === "en" ? [] : [
   [/^your (\S+) account$/, "$1 계정"],
   [/^Switch to community (\d+) in the switcher$/, "전환기의 $1번째 커뮤니티로 이동"],
   [/^Send with (\S+) Enter$/, "$1 Enter로 보내기"],
+  // Huddle errors: Buzz's reason, then "Try the headphone button again."
+  [/^(.*?)\s*Try the headphone button again\.$/, (_, reason) => `${(reason && translated(reason)) || reason} 헤드폰 버튼을 다시 눌러 보세요.`.trim()],
   [/^Enter adds a new line\. (\S+) Enter sends your message\.$/, "Enter는 줄바꿈, $1 Enter는 보내기입니다."],
 ];
 // Inside a message row only the thread summary ("4 replies") and a huddle
