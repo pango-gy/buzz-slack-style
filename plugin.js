@@ -773,6 +773,12 @@ ${SIDEBAR}, ${SIDEBAR} * {
   border-radius: ${AVATAR_RADIUS}px !important;
   corner-shape: round !important;
 }
+/* Your picture on the DM-with-yourself row (selfDmRow draws it). */
+${SIDEBAR} .slack-self-picture {
+  display: flex; align-items: center; justify-content: center;
+  width: 100%; height: 100%; object-fit: cover; border-radius: inherit;
+  background: var(--surface-subtle, rgba(255, 255, 255, 0.2)); font-size: 11px; font-weight: 700;
+}
 /* "나" after your own name on the DM-with-yourself row, quieter, as in Slack. */
 .slack-self-tag { color: ${c.textMuted}; font-weight: 400; }
 [data-selected] .slack-self-tag { color: inherit; opacity: 0.7; }
@@ -5898,13 +5904,26 @@ function selfDmRow(ctx) {
       }
       const button = row.querySelector("button[data-channel-id]") || row;
       if (button.getAttribute("data-channel-id") !== id) button.setAttribute("data-channel-id", id);
-      // Picture: yours, from the profile button at the bottom of the left bar.
-      const mine = document.querySelector('[aria-label="Your profile"] img')?.getAttribute("src");
-      const img = row.querySelector("[data-dm-identity] img");
-      if (img && mine && img.getAttribute("src") !== mine) img.setAttribute("src", mine);
       // Name: yours, then a quiet "나".
       const profile = session.profiles?.snapshot?.()?.get?.(viewer);
       const name = profile?.displayName || profile?.name || t("나", "You");
+      // Picture: yours, from the profile button at the bottom of the left bar
+      // or your profile. The copied row's own picture is replaced whole: its
+      // avatar keeps the other person's initial showing until its image
+      // loads, which a copy never learns.
+      const mine = document.querySelector('[aria-label="Your profile"] img')?.getAttribute("src") || profile?.picture || "";
+      const identity = row.querySelector("[data-dm-identity]");
+      const want = mine || `initial:${name}`;
+      if (identity && identity.dataset.slackSelfPicture !== want) {
+        identity.dataset.slackSelfPicture = want;
+        const picture = document.createElement(mine ? "img" : "span");
+        picture.className = "slack-self-picture";
+        if (mine) {
+          picture.src = mine;
+          picture.alt = "";
+        } else picture.textContent = [...name][0] || "";
+        identity.replaceChildren(picture);
+      }
       // The name element is picked once, when the row is copied; after that
       // it holds the tag too, so it must not be looked up again.
       let label = row.querySelector("[data-slack-self-label]");
