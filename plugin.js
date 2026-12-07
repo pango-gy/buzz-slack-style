@@ -695,6 +695,7 @@ ${SIDEBAR}, ${SIDEBAR} * {
   --text-row-selected-subtle: ${c.selectedText};
   --text-row-selected-metadata: ${c.selectedText};
 }
+${unreadCueCss(c)}
 
 /* Dock: icon tiles light on purple; the selected one gets a soft tile. */
 ${CHROME}, ${CHROME} * {
@@ -3417,6 +3418,42 @@ const RAIL_ITEMS = [
 // This plugin's own dock pages draw their icon in white; those rows are
 // what the left bar replaces.
 const DOCK_ICON_MARK = encodeURIComponent(COLORS.textStrong);
+
+/* The "↑ 3 unread" pill over the channel list, as Slack's "More unreads":
+   one line of bold white text on a pill a shade lighter than the sidebar,
+   centered at the top or bottom of the list, without Buzz's DM pictures. */
+function unreadCueCss(c) {
+  const cue = `${SIDEBAR} div[data-edge][data-visible]`;
+  const button = `${SIDEBAR} button[data-edge]`;
+  const label = JSON.stringify(t("읽지 않은 항목 더 보기", "More unreads"));
+  return `
+${cue}:not([data-beside-action]):not([data-share-action-row]) {
+  inset-inline: 0 !important;
+  margin-inline: auto !important;
+}
+${cue} {
+  width: max-content !important;
+  max-width: calc(100% - 16px) !important;
+  border-radius: 999px !important;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3) !important;
+}
+${cue}[data-edge="above"]:not([data-beside-action]):not([data-share-action-row]) { top: 6px !important; }
+${button} {
+  height: 28px !important;
+  padding-inline: 12px !important;
+  border: 1px solid color-mix(in srgb, ${c.sidebar} 72%, #fff) !important;
+  border-radius: 999px !important;
+  background: color-mix(in srgb, ${c.sidebar} 92%, #fff) !important;
+  color: ${c.textStrong} !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+}
+${button}:hover { background: color-mix(in srgb, ${c.sidebar} 84%, #fff) !important; }
+${button} [class~="buzz-button-label"] { gap: 6px !important; flex-wrap: nowrap !important; }
+${button} :is([class*="unreadDmPreviews"], [class*="unreadEdgeLabel"]) { display: none !important; }
+${button} [class~="buzz-button-label"]::after { content: ${label}; white-space: nowrap; }
+`;
+}
 
 function railCss(c) {
   const on = "body:has(.slack-rail)";
