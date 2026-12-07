@@ -2177,6 +2177,11 @@ ${Object.entries(FILE_KIND_COLORS).map(([kind, color]) => `.slack-pending-kind[d
 .slack-screen-huddle-button[data-place="header"] { width: 32px; height: 32px; border-radius: 6px; margin-inline-end: 2px; color: var(--text-subtle, inherit); }
 .slack-screen-huddle-button[data-place="header"]:hover { background: var(--surface-hover, rgba(0, 0, 0, 0.06)); }
 .slack-screen-huddle-button[data-place="header"][data-sharing] { background: #2BAC76; color: #fff; }
+.slack-screen-huddle-button[data-place="group"] {
+  width: 32px; height: 32px; border-radius: 6px; color: var(--status-online, #2BAC76);
+}
+.slack-screen-huddle-button[data-place="group"]:hover { background: rgba(0, 0, 0, 0.06); }
+.slack-screen-huddle-button[data-place="group"][data-sharing] { background: #2BAC76; color: #fff; }
 /* The huddle bar's Leave: white on Slack's red, easier to see than red text. */
 [data-huddle-leave]:not(fieldset *) {
   background: #E01E5A !important; color: #fff !important;
@@ -5430,11 +5435,17 @@ function screenShare(ctx) {
   // Leave in the huddle bar. (The separate huddle window is out of reach.)
   const LAUNCHER = /^(Start or join a huddle|Start a huddle|Join huddle|Join active huddle|Show active Huddle|Cancel Huddle connection)/;
   const ACTIVE_HEADER = 'fieldset[aria-label="Active Huddle in this chat"]';
+  // Each place is [element to put the button before, place]. In a call the
+  // header's green group (Leave, divider, options) takes the button first,
+  // followed by a copy of its divider, so the three read as one group.
   const anchors = () => {
-    const found = [...document.querySelectorAll(ACTIVE_HEADER)].map((el) => [el, "header"]);
+    const found = [];
+    for (const group of document.querySelectorAll(ACTIVE_HEADER)) {
+      const leave = group.querySelector(":scope > [data-huddle-leave]");
+      if (leave) found.push([leave, "group"]);
+    }
     for (const button of document.querySelectorAll("button[aria-label]")) {
-      if (LAUNCHER.test(button.getAttribute("aria-label")) && !button.closest(ACTIVE_HEADER))
-        found.push([button.parentElement?.tagName === "SPAN" ? button.parentElement : button, "header"]);
+      if (LAUNCHER.test(button.getAttribute("aria-label")) && !button.closest(ACTIVE_HEADER)) found.push([button, "header"]);
     }
     for (const leave of document.querySelectorAll("[data-huddle-leave]"))
       if (!leave.closest(ACTIVE_HEADER)) found.push([leave, "bar"]);
@@ -5443,7 +5454,21 @@ function screenShare(ctx) {
   const addButton = () => {
     const label = sharing ? t("화면 공유 중지", "Stop sharing your screen") : t("화면 공유", "Share your screen");
     for (const [anchor, place] of anchors()) {
-      let button = anchor.previousElementSibling;
+      if (!anchor) continue;
+      // In the group the divider sits between the button and Leave.
+      let before = anchor;
+      if (place === "group") {
+        let divider = anchor.previousElementSibling;
+        if (!divider?.classList.contains("slack-screen-huddle-divider")) {
+          const model = anchor.parentElement.querySelector(':scope > span[aria-hidden="true"]');
+          divider = document.createElement("span");
+          divider.className = `${model?.className || ""} slack-screen-huddle-divider`.trim();
+          divider.setAttribute("aria-hidden", "true");
+          anchor.before(divider);
+        }
+        before = divider;
+      }
+      let button = before.previousElementSibling;
       if (!button?.classList.contains("slack-screen-huddle-button")) {
         button = document.createElement("button");
         button.type = "button";
@@ -5454,7 +5479,7 @@ function screenShare(ctx) {
           event.stopPropagation();
           startShare();
         });
-        anchor.before(button);
+        before.before(button);
       }
       if (button.title !== label) {
         button.title = label;
@@ -5487,7 +5512,7 @@ function screenShare(ctx) {
     return () => {
       observer.disconnect();
       stop();
-      document.querySelectorAll(".slack-screen-huddle-button").forEach((el) => el.remove());
+      document.querySelectorAll(".slack-screen-huddle-button, .slack-screen-huddle-divider").forEach((el) => el.remove());
       document.querySelectorAll("[data-slack-screen-signal]").forEach((el) => el.removeAttribute("data-slack-screen-signal"));
     };
   });
