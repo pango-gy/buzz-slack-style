@@ -886,14 +886,16 @@ ${SIDEBAR} [data-sidebar-section] [data-channel-sidebar-row] [data-variant="row"
 ${SIDEBAR} :is([data-channel-sidebar-row], nav.shell-pages) .navigation-item-label {
   font-size: ${SIZES.sidebarText}px !important;
 }
-/* Unread channels are white and bold in every section. Stated outright
+/* Unread channels are white and bold in every section, including a channel
+   whose only unread messages mention you (Buzz leaves those regular and
+   shows just its dot). Stated outright
    because the section-title rule below otherwise wins inside 즐겨찾기
    (Starred), whose rows sit differently from the other sections. */
-${SIDEBAR} [data-ordinary]:not([data-selected]) :is(.navigation-item-label, .navigation-item-label *) {
+${SIDEBAR} :is([data-ordinary], [data-channel-sidebar-row]:has([data-channel-needs-you])):not([data-selected]) :is(.navigation-item-label, .navigation-item-label *) {
   color: ${c.textStrong} !important;
   font-weight: ${UNREAD_WEIGHT} !important;
 }
-${SIDEBAR} [data-ordinary][data-selected] :is(.navigation-item-label, .navigation-item-label *) {
+${SIDEBAR} :is([data-ordinary], [data-channel-sidebar-row]:has([data-channel-needs-you]))[data-selected] :is(.navigation-item-label, .navigation-item-label *) {
   color: ${c.selectedText} !important;
   font-weight: ${UNREAD_WEIGHT} !important;
 }
@@ -2668,6 +2670,7 @@ const TRANSLATIONS = LANG === "en" ? {} : {
   // Sidebar section "…" menu.
   Filter: "필터",
   Sort: "정렬",
+  "Unreads first": "읽지 않은 대화 먼저",
   "Move up": "위로 이동",
   "Move down": "아래로 이동",
   Unreads: "읽지 않음",
@@ -3418,6 +3421,8 @@ const RAIL_ITEMS = [
 // This plugin's own dock pages draw their icon in white; those rows are
 // what the left bar replaces.
 const DOCK_ICON_MARK = encodeURIComponent(COLORS.textStrong);
+// The count on 내 활동 in the left bar (Slack's light purple).
+const RAIL_BADGE = "#A77BD6";
 
 /* The "↑ 3 unread" pill over the channel list, as Slack's "More unreads":
    one line of bold white text on a pill a shade lighter than the sidebar,
@@ -3491,6 +3496,26 @@ function railCss(c) {
   border-radius: 9px;
 }
 .slack-rail-tile svg { width: ${DOCK_ICON}px; height: ${DOCK_ICON}px; }
+/* 내 활동's count, at the tile's top right as in Slack. */
+.slack-rail-tile { position: relative; }
+.slack-rail-badge {
+  position: absolute;
+  top: -5px;
+  right: -7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  box-sizing: border-box;
+  border-radius: 9px;
+  box-shadow: 0 0 0 2px ${c.chrome};
+  background: ${RAIL_BADGE};
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 18px;
+  text-align: center;
+}
+.slack-rail-badge:empty { display: none; }
 .slack-rail-item:hover .slack-rail-tile { background: ${c.hover}; }
 .slack-rail-item:hover, .slack-rail-item[data-active] { color: ${c.textStrong}; }
 .slack-rail-item[data-active] .slack-rail-tile { background: ${c.dockSelected}; }
@@ -3875,7 +3900,28 @@ function addLeftRail(ctx) {
         items.set(item.id, button);
       }
       document.body.appendChild(rail);
+      paintBadge();
     };
+    // 내 활동 shows how many messages wait on you, the Dock badge's count.
+    let waiting = 0;
+    const paintBadge = () => {
+      const tile = items.get("activity")?.querySelector(".slack-rail-tile");
+      if (!tile) return;
+      let badge = tile.querySelector(".slack-rail-badge");
+      if (!badge) {
+        badge = document.createElement("span");
+        badge.className = "slack-rail-badge";
+        tile.append(badge);
+      }
+      const text = waiting > 99 ? "99+" : waiting > 0 ? String(waiting) : "";
+      if (badge.textContent !== text) badge.textContent = text;
+    };
+    const stopWaiting = ctx.relay?.snapshot
+      ? watchAttention(ctx.relay, (session) => {
+          waiting = attentionCount(session);
+          paintBadge();
+        })
+      : undefined;
     const activeTab = () =>
       document.querySelector('[role="tablist"][aria-label="Activity type"] [aria-selected="true"]')?.getAttribute("data-tab-value");
     const update = () => {
@@ -3928,6 +3974,7 @@ function addLeftRail(ctx) {
       observer.disconnect();
       window.removeEventListener("resize", schedule);
       cancelAnimationFrame(frame);
+      stopWaiting?.();
       rail?.remove();
       document.documentElement.style.removeProperty("--slack-rail-top");
       for (const row of document.querySelectorAll("nav.shell-pages > [data-slack-railed]")) row.removeAttribute("data-slack-railed");
@@ -4780,6 +4827,72 @@ function dmTitle(channel, session) {
   return people.filter(Boolean).join(", ") || channel.name || channel.id.slice(0, 10);
 }
 
+// Slack keeps a channel where it is when it gets a mention. Buzz moves
+// conversations that wait on you to the top of each sidebar section
+// ("Unreads first", on unless turned off in the section's … → Sort). This
+// turns it off once for each section it sees, in Buzz's own saved setting,
+// and remembers having done so: a section turned back on is left alone.
+const UNREADS_IN_PLACE = true;
+const UNREADS_IN_PLACE_STORE = "slack-style.unreads-in-place.v1";
+// Buzz's saved view setting (shared/view-state.ts, SidebarUnreadsFirst.ts).
+const BUZZ_UNREADS_FIRST_KEY = "sidebar:unreads-first";
+
+function unreadsInPlace(ctx) {
+  const relay = ctx.relay;
+  if (!UNREADS_IN_PLACE || !relay?.snapshot) return;
+  const readJson = (key) => {
+    try {
+      const value = JSON.parse(localStorage.getItem(key) || "null");
+      return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+    } catch {
+      return {};
+    }
+  };
+  const run = () => {
+    const snap = relay.snapshot();
+    const scope = snap?.status === "ready" && typeof snap.session?.scope === "string" ? snap.session.scope : "";
+    if (!scope) return;
+    const cards = [...document.querySelectorAll(`${SIDEBAR} [data-sidebar-section]`)]
+      .map((el) => el.getAttribute("data-sidebar-section"))
+      .filter(Boolean);
+    const done = readJson(UNREADS_IN_PLACE_STORE);
+    const seen = new Set(Array.isArray(done[scope]) ? done[scope] : []);
+    const fresh = cards.filter((card) => !seen.has(card));
+    if (!fresh.length) return;
+    const key = `buzz-view.v1:${JSON.stringify([scope, BUZZ_UNREADS_FIRST_KEY])}`;
+    const oldValue = localStorage.getItem(key);
+    const off = readJson(key);
+    for (const card of fresh) off[card] = false;
+    const newValue = JSON.stringify(off);
+    try {
+      localStorage.setItem(key, newValue);
+      for (const card of fresh) seen.add(card);
+      done[scope] = [...seen];
+      localStorage.setItem(UNREADS_IN_PLACE_STORE, JSON.stringify(done));
+    } catch {
+      return;
+    }
+    // Buzz rereads the setting when told it changed; a storage event is how
+    // it hears of a change made outside its own code.
+    window.dispatchEvent(new StorageEvent("storage", { key, oldValue, newValue, storageArea: localStorage }));
+  };
+  ctx.effect(() => {
+    let timer = 0;
+    const schedule = () => {
+      if (!timer) timer = setTimeout(() => { timer = 0; run(); }, 300);
+    };
+    const observer = new MutationObserver(schedule);
+    observer.observe(document.body, { childList: true, subtree: true });
+    const stopRelay = relay.subscribe?.(schedule);
+    run();
+    return () => {
+      observer.disconnect();
+      stopRelay?.();
+      clearTimeout(timer);
+    };
+  });
+}
+
 // Slack's DM with yourself, always last in Direct messages as "Name 나".
 // Buzz refuses a DM with only yourself, so this uses a private channel with
 // only you in it: named SELF_CHANNEL_NAME, made the first time the row is
@@ -5067,84 +5180,98 @@ const DOCK_BADGE_SETTLE_MS = 150;
 // Recount at most this often while unread state keeps changing.
 const DOCK_BADGE_MIN_GAP_MS = 1000;
 
-function dockBadgeCount(ctx) {
-  const relay = ctx.relay;
-  if (!DOCK_BADGE_COUNT || typeof ctx.notifications?.dockBadge !== "function" || !relay?.snapshot) return;
+// What waits on you, as Buzz's inbox counts it (DMs, mentions, replies in
+// threads you follow), without muted conversations. `allows`, when given,
+// drops conversations Buzz would not alert for.
+function attentionCount(session, allows) {
+  if (typeof session?.unread?.inbox !== "function") return 0;
+  const prefs = session.sidebarPreferences?.snapshot?.();
+  const muted = new Set(!prefs?.cached && Array.isArray(prefs?.data?.muted) ? prefs.data.muted : []);
+  const counts = new Map();
+  for (const item of session.unread.inbox()?.items ?? []) {
+    if (!item?.channelId || !(item.unreadCount > 0 || item.manual)) continue;
+    // Marked unread with nothing counted still counts the one marked, as in Buzz.
+    counts.set(item.channelId, (counts.get(item.channelId) ?? 0) + Math.max(item.unreadCount || 0, 1));
+  }
+  let total = 0;
+  for (const [channelId, n] of counts) {
+    if (muted.has(channelId)) continue;
+    if (allows) {
+      try {
+        if (!allows({ kind: "conversation", channelId })) continue;
+      } catch {
+        continue;
+      }
+    }
+    total += n;
+  }
+  return total;
+}
+
+// Calls listener when that count may have changed. Buzz calls these
+// listeners while it walks its own listener sets, so nothing here subscribes
+// or unsubscribes inside a callback: changes are handled on a timer, and
+// recounts are spaced out. Returns a function that stops it.
+function watchAttention(relay, listener) {
   const currentSession = () => {
     const snap = relay.snapshot();
     return snap?.status === "ready" ? snap.session : undefined;
   };
+  let session;
+  let stops = [];
+  let timer;
+  let lastCount = 0;
+  const later = () => {
+    if (timer) return;
+    const wait = Math.max(DOCK_BADGE_SETTLE_MS, lastCount + DOCK_BADGE_MIN_GAP_MS - Date.now());
+    timer = setTimeout(run, wait);
+  };
+  const detach = () => {
+    for (const stop of stops) {
+      try {
+        stop?.();
+      } catch {}
+    }
+    stops = [];
+  };
+  function run() {
+    timer = undefined;
+    const next = currentSession();
+    if (next !== session) {
+      detach();
+      session = next;
+      try {
+        stops.push(session?.unread?.subscribeInbox?.(later));
+      } catch {}
+      try {
+        stops.push(session?.sidebarPreferences?.subscribe?.(later));
+      } catch {}
+    }
+    lastCount = Date.now();
+    listener(session);
+  }
+  const stopRelay = relay.subscribe?.(later);
+  later();
+  return () => {
+    clearTimeout(timer);
+    timer = undefined;
+    stopRelay?.();
+    detach();
+    session = undefined;
+  };
+}
+
+function dockBadgeCount(ctx) {
+  const relay = ctx.relay;
+  if (!DOCK_BADGE_COUNT || typeof ctx.notifications?.dockBadge !== "function" || !relay?.snapshot) return;
   ctx.notifications.dockBadge({
     id: "slack-attention",
     count(allows) {
-      const session = currentSession();
-      if (typeof session?.unread?.inbox !== "function") return 0;
-      const prefs = session.sidebarPreferences?.snapshot?.();
-      const muted = new Set(!prefs?.cached && Array.isArray(prefs?.data?.muted) ? prefs.data.muted : []);
-      const counts = new Map();
-      for (const item of session.unread.inbox()?.items ?? []) {
-        if (!item?.channelId || !(item.unreadCount > 0 || item.manual)) continue;
-        // Marked unread with nothing counted still counts the one marked, as in Buzz.
-        counts.set(item.channelId, (counts.get(item.channelId) ?? 0) + Math.max(item.unreadCount || 0, 1));
-      }
-      let total = 0;
-      for (const [channelId, n] of counts) {
-        if (muted.has(channelId)) continue;
-        try {
-          if (!allows({ kind: "conversation", channelId })) continue;
-        } catch {
-          continue;
-        }
-        total += n;
-      }
-      return total;
+      const snap = relay.snapshot();
+      return attentionCount(snap?.status === "ready" ? snap.session : undefined, allows);
     },
     subscribe(listener) {
-      let session;
-      let stops = [];
-      let timer;
-      let lastCount = 0;
-      // Buzz calls these listeners while it walks its own listener sets, so
-      // nothing here subscribes or unsubscribes inside a callback: changes
-      // are handled on a timer, and recounts are spaced out.
-      const later = () => {
-        if (timer) return;
-        const wait = Math.max(DOCK_BADGE_SETTLE_MS, lastCount + DOCK_BADGE_MIN_GAP_MS - Date.now());
-        timer = setTimeout(run, wait);
-      };
-      const detach = () => {
-        for (const stop of stops) {
-          try {
-            stop?.();
-          } catch {}
-        }
-        stops = [];
-      };
-      function run() {
-        timer = undefined;
-        const next = currentSession();
-        if (next !== session) {
-          detach();
-          session = next;
-          try {
-            stops.push(session?.unread?.subscribeInbox?.(later));
-          } catch {}
-          try {
-            stops.push(session?.sidebarPreferences?.subscribe?.(later));
-          } catch {}
-        }
-        lastCount = Date.now();
-        listener();
-      }
-      const stopRelay = relay.subscribe?.(later);
-      later();
-      return () => {
-        clearTimeout(timer);
-        timer = undefined;
-        stopRelay?.();
-        detach();
-        session = undefined;
-      };
+      return watchAttention(relay, () => listener());
     },
   });
 }
@@ -7936,6 +8063,7 @@ export function apply(ctx) {
   groupDmMentionGate(ctx);
   hiddenDmRows(ctx);
   selfDmRow(ctx);
+  unreadsInPlace(ctx);
   draftMarks(ctx);
   dmUnreadCounts(ctx);
   dockBadgeCount(ctx);
