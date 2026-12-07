@@ -2174,6 +2174,15 @@ ${Object.entries(FILE_KIND_COLORS).map(([kind, color]) => `.slack-pending-kind[d
   width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer;
 }
 .slack-screen-huddle-button[data-sharing] { background: #2BAC76; color: #fff; }
+.slack-screen-huddle-button[data-place="header"] { width: 32px; height: 32px; border-radius: 6px; margin-inline-end: 2px; color: var(--text-subtle, inherit); }
+.slack-screen-huddle-button[data-place="header"]:hover { background: var(--surface-hover, rgba(0, 0, 0, 0.06)); }
+.slack-screen-huddle-button[data-place="header"][data-sharing] { background: #2BAC76; color: #fff; }
+/* The huddle bar's Leave: white on Slack's red, easier to see than red text. */
+[data-huddle-leave]:not(fieldset *) {
+  background: #E01E5A !important; color: #fff !important;
+  border-radius: 999px; padding-inline: 12px !important; font-weight: 700;
+}
+[data-huddle-leave]:not(fieldset *):hover { background: #C4174E !important; }
 .slack-file-viewer-text {
   align-self: stretch; width: 100%; margin: 0; padding: 20px 24px; overflow: auto;
   font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; word-break: break-word;
@@ -5417,26 +5426,40 @@ function screenShare(ctx) {
     component: ScreenCard,
   });
 
-  // A screen button in the huddle bar, before Leave.
-  const addButton = () => {
-    const leave = document.querySelector("[data-huddle-leave]");
-    if (!leave) return;
-    let button = leave.parentElement.querySelector(".slack-screen-huddle-button");
-    if (!button) {
-      button = document.createElement("button");
-      button.type = "button";
-      button.className = "slack-screen-huddle-button";
-      button.innerHTML = SCREEN_ICON;
-      button.addEventListener("click", (event) => {
-        event.stopPropagation();
-        startShare();
-      });
-      leave.before(button);
+  // A screen button before the channel header's huddle button and before
+  // Leave in the huddle bar. (The separate huddle window is out of reach.)
+  const LAUNCHER = /^(Start or join a huddle|Start a huddle|Join huddle|Join active huddle|Show active Huddle|Cancel Huddle connection)/;
+  const ACTIVE_HEADER = 'fieldset[aria-label="Active Huddle in this chat"]';
+  const anchors = () => {
+    const found = [...document.querySelectorAll(ACTIVE_HEADER)].map((el) => [el, "header"]);
+    for (const button of document.querySelectorAll("button[aria-label]")) {
+      if (LAUNCHER.test(button.getAttribute("aria-label")) && !button.closest(ACTIVE_HEADER))
+        found.push([button.parentElement?.tagName === "SPAN" ? button.parentElement : button, "header"]);
     }
+    for (const leave of document.querySelectorAll("[data-huddle-leave]"))
+      if (!leave.closest(ACTIVE_HEADER)) found.push([leave, "bar"]);
+    return found;
+  };
+  const addButton = () => {
     const label = sharing ? t("화면 공유 중지", "Stop sharing your screen") : t("화면 공유", "Share your screen");
-    if (button.title !== label) {
-      button.title = label;
-      button.setAttribute("aria-label", label);
+    for (const [anchor, place] of anchors()) {
+      let button = anchor.previousElementSibling;
+      if (!button?.classList.contains("slack-screen-huddle-button")) {
+        button = document.createElement("button");
+        button.type = "button";
+        button.className = "slack-screen-huddle-button";
+        button.dataset.place = place;
+        button.innerHTML = SCREEN_ICON;
+        button.addEventListener("click", (event) => {
+          event.stopPropagation();
+          startShare();
+        });
+        anchor.before(button);
+      }
+      if (button.title !== label) {
+        button.title = label;
+        button.setAttribute("aria-label", label);
+      }
       button.toggleAttribute("data-sharing", !!sharing);
     }
   };
