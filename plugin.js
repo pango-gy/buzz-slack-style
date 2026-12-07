@@ -3474,6 +3474,9 @@ function addLeftRail(ctx) {
     const conversationRow = () =>
       document.querySelector('[data-sidebar-section]:not([data-sidebar-section="pages"]) [data-channel-sidebar-row][data-selected]');
     let lastRow;
+    // The pinned rows' section is opened once, so the rows the left bar does
+    // not replace stay in view; after that a fold by the user is kept.
+    let openedPages = false;
     const pageRow = (item) =>
       [...document.querySelectorAll("nav.shell-pages > *")].find((row) => item.rowText.includes((row.textContent || "").trim()));
     const open = (item) => {
