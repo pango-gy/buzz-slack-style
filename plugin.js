@@ -2891,6 +2891,7 @@ const TRANSLATIONS = LANG === "en" ? {} : {
   Muted: "음소거됨",
   "New options": "새로 만들기 옵션",
   "Resize sidebar": "사이드바 크기 조절",
+  "Drag to resize": "드래그해서 크기 조절",
   Conversation: "대화",
   "Manage members": "멤버 관리",
   "Pinned messages": "고정된 메시지",
