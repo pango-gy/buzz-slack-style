@@ -5214,7 +5214,11 @@ function screenShare(ctx) {
   // Sharer --------------------------------------------------------------
   const paintBar = () => {
     if (!sharing) return;
-    const watching = [...sharing.peers.values()].filter((pc) => pc?.connectionState === "connected").length;
+    // People, not connections: someone who closes and reopens the window is
+    // counted once while the old connection winds down.
+    const watching = new Set(
+      [...sharing.peers.values()].filter((peer) => peer.pc?.connectionState === "connected").map((peer) => peer.author),
+    ).size;
     sharing.bar.querySelector(".slack-screen-bar-text").textContent = t(
       `화면 공유 중 · 보는 사람 ${watching}명`,
       `Sharing your screen · ${watching} watching`,
@@ -5225,7 +5229,7 @@ function screenShare(ctx) {
     if (!share) return;
     sharing = null;
     share.stream.getTracks().forEach((track) => track.stop());
-    share.peers.forEach((pc) => pc?.close());
+    share.peers.forEach((peer) => peer.pc?.close());
     share.bar.remove();
     if (share.rootId) signal(share.channelId, share.rootId, "end", share.token, "-").catch(() => {});
     ended.add(share.token);
@@ -5284,12 +5288,22 @@ function screenShare(ctx) {
     const share = sharing;
     if (!share || share.peers.has(nonce)) return;
     share.rootId ||= rootId;
-    share.peers.set(nonce, null);
+    const peer = { pc: null, author: message.authorId };
+    share.peers.set(nonce, peer);
     const mic = await revealAddress();
     const pc = new RTCPeerConnection({ iceServers: [] });
     releaseWhenSettled(pc, mic);
-    share.peers.set(nonce, pc);
+    peer.pc = pc;
     pc.addEventListener("connectionstatechange", () => {
+      // A viewer who goes away without saying so drops to "disconnected"
+      // first; give it a moment to come back before letting it go.
+      if (pc.connectionState === "disconnected")
+        setTimeout(() => {
+          if (pc.connectionState !== "disconnected") return;
+          pc.close();
+          share.peers.delete(nonce);
+          paintBar();
+        }, 5000);
       if (["failed", "closed"].includes(pc.connectionState)) share.peers.delete(nonce);
       paintBar();
     });
@@ -5352,6 +5366,8 @@ function screenShare(ctx) {
     let timer = 0;
     const close = () => {
       clearTimeout(timer);
+      // Tell the sharer right away so their count drops.
+      if (pc.signalingState !== "closed") signal(channelId, rootId, "leave", token, nonce).catch(() => {});
       pc.close();
       box.remove();
       viewing.delete(token);
@@ -5444,6 +5460,12 @@ function screenShare(ctx) {
         if (!text.startsWith(SCREEN_SIGNAL)) continue;
         const [type, token, nonce, rootId, payload] = text.slice(SCREEN_SIGNAL.length).trim().split(/\s+/);
         if (type === "offer" && sharing?.token === token && message.authorId !== current?.viewer) answer(message, nonce, rootId, payload);
+        else if (type === "leave" && sharing?.token === token) {
+          // pc.close() fires no state change, so the count is redrawn here.
+          sharing.peers.get(nonce)?.pc?.close();
+          sharing.peers.delete(nonce);
+          paintBar();
+        }
         else received(message, type, token, nonce, payload);
       }
     };
