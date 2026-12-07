@@ -4923,8 +4923,8 @@ const selfDmStore = {
 // has none, so someone without one can't even listen or watch a shared
 // screen. When no microphone exists, the huddle gets a silent one instead:
 // they join, hear and see everything, and send nothing. Only the huddle's
-// request (mono, 48 kHz) is answered this way; a denied permission and
-// other recordings still fail as before.
+// request (mono, 48 kHz) is answered this way; with a microphone present,
+// a denied permission and other recordings still fail as before.
 const HUDDLE_WITHOUT_MIC = true;
 
 function huddleWithoutMic(ctx) {
@@ -4948,11 +4948,22 @@ function huddleWithoutMic(ctx) {
     }
     return out.stream;
   };
-  const patched = function (constraints) {
-    return original.call(this, constraints).catch((error) => {
-      if (error?.name !== "NotFoundError" || !huddleAsk(constraints)) throw error;
-      return silent();
-    });
+  // Asked before the real request too: a computer with no microphone can
+  // fail with other errors than NotFoundError (WebView2 on Windows).
+  const noMicrophone = () =>
+    devices
+      .enumerateDevices()
+      .then((all) => !all.some((d) => d.kind === "audioinput"))
+      .catch(() => false);
+  const patched = async function (constraints) {
+    if (!huddleAsk(constraints)) return original.call(this, constraints);
+    if (await noMicrophone()) return silent();
+    try {
+      return await original.call(this, constraints);
+    } catch (error) {
+      if (error?.name === "NotFoundError" || (await noMicrophone())) return silent();
+      throw error;
+    }
   };
   ctx.effect(() => {
     devices.getUserMedia = patched;
