@@ -401,7 +401,8 @@ const HEADER = { titleRow: 49, tabRow: 40, tabGap: 12, inset: 20 };
 // titled "Activity".
 // The left bar gives untitled rows their (translated) text as a title, so
 // 내 활동 is matched by that too.
-const ACTIVITY_ROW = `[data-popup-preview], :not([title]), [title="Activity"], [title=${JSON.stringify(t("내 활동", "Activity"))}]`;
+// Its title may carry its unread count ("내 활동1"), so it is matched by prefix.
+const ACTIVITY_ROW = `[data-popup-preview], :not([title]), [title^="Activity"], [title^=${JSON.stringify(t("내 활동", "Activity"))}]`;
 
 const SIDEBAR = ":is(.shell-sidebar, .shell-sidebar-default)";
 const CHROME = ":is(.shell-header, .shell-side-dock)";
@@ -4088,7 +4089,8 @@ function addLeftRail(ctx) {
       // ordering rules (which match by title) apply, and mark the rows the
       // left bar replaces.
       for (const row of document.querySelectorAll("nav.shell-pages > *")) {
-        const text = (row.textContent || "").trim();
+        // The label alone: the row's text also holds its unread count.
+        const text = ((row.querySelector(".navigation-item-label") ?? row).textContent || "").trim();
         if (!row.hasAttribute("title") && !row.hasAttribute("data-popup-preview") && text) row.setAttribute("title", text);
         const railed = !!row.querySelector(`img[src*="${DOCK_ICON_MARK}"]`) ||
           RAIL_ITEMS.some((item) => item.rowText?.includes(text));
@@ -9054,6 +9056,7 @@ ${ROW} [data-thread-summary] { margin-top: 6px !important; }
     };
   });
 }
+
 
 
 
