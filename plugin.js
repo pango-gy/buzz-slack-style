@@ -329,6 +329,8 @@ const STACK_GAP = 4;
 // Messages (buzz.channels) becomes 홈 like Slack; "Create an agent" (the
 // bestie page) becomes bot.
 const DOCK_RENAMES = { channels: t("홈", "Home"), bestie: "bot" };
+// Tooltips of the renamed dock tabs (Buzz names them Messages and Bestie).
+const DOCK_TIPS = { Messages: DOCK_RENAMES.channels, Bestie: DOCK_RENAMES.bestie };
 // Extra dock apps, shown below Home in this order. Each opens Buzz's
 // Activity page on the given tab. Remove a line to hide it.
 const DOCK_APPS = [
@@ -374,6 +376,11 @@ const DOCK_NEW_BUTTON_BOTTOM = 106;
 // Show dock labels under the icons, like Slack's left bar.
 const DOCK_LABELS = true;
 
+// Buzz 1.0.12 dropped the left dock. When it is missing, this plugin draws
+// its own left bar this wide (px): Home, DMs and Activity, with the + button
+// at the bottom, as in Slack.
+const RAIL_WIDTH = 70;
+
 // Selected row in the @mention suggestions (Slack's blue).
 const MENTION_SELECTED = "#1264A3";
 // Text color of inline code in messages (Slack's pinkish red).
@@ -391,7 +398,9 @@ const HEADER = { titleRow: 49, tabRow: 40, tabGap: 12, inset: 20 };
 
 // Buzz's Activity row: no title while its hover preview is on, otherwise
 // titled "Activity".
-const ACTIVITY_ROW = '[data-popup-preview], :not([title]), [title="Activity"]';
+// The left bar gives untitled rows their (translated) text as a title, so
+// 내 활동 is matched by that too.
+const ACTIVITY_ROW = `[data-popup-preview], :not([title]), [title="Activity"], [title=${JSON.stringify(t("내 활동", "Activity"))}]`;
 
 const SIDEBAR = ":is(.shell-sidebar, .shell-sidebar-default)";
 const CHROME = ":is(.shell-header, .shell-side-dock)";
@@ -695,6 +704,7 @@ ${CHROME}, ${CHROME} * {
   --text-sidebar-selected: ${c.textStrong};
 }
 ${DOCK_LABELS ? dockLabelCss(c) : ""}
+${railCss(c)}
 
 /* Message box: Slack's squarer box with a gray border that darkens on focus. */
 /* The border is a solid gray, not a see-through one: a see-through 1px
@@ -737,7 +747,9 @@ ${SIDEBAR} :has(> [aria-label="New options"]):not(:has(> :nth-child(2))) { opaci
 }
 .slack-new-button:hover { background: rgba(255, 255, 255, 0.3); }
 .slack-new-button svg { width: 20px; height: 20px; }
-body:has(${SIDEBAR} [aria-label="New options"]) .slack-new-button { display: grid; }` : ""}
+body:has(${SIDEBAR} [aria-label="New options"]) .slack-new-button { display: grid; }
+/* Without Buzz's dock the button sits at the foot of this plugin's left bar. */
+body:has(.slack-rail) .slack-new-button { left: ${(RAIL_WIDTH - 36) / 2}px; }` : ""}
 
 /* Sidebar rows: Slack's slightly rounded rectangle instead of a pill. */
 ${SIDEBAR} [data-variant="row"],
@@ -1189,12 +1201,17 @@ span:has(> [data-day]) > :not([data-day]) { display: none !important; }
    the bold name and its detail on one line and a blue selected row (Buzz:
    padded rounded rows with the detail on a second line). */
 ${(() => {
-  const POP = '[data-mention]:has(> [role="listbox"])';
+  const POP = ':is([data-mention]:has(> [role="listbox"]), .slack-broadcast-popup)';
   return `${POP} {
-  padding: 8px 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
   border-radius: 8px !important;
   corner-shape: round !important;
 }
+/* Only the list scrolls; with the padding on the box, a long list (Buzz's
+   rows plus @here/@channel and people) scrolled the box too, which showed
+   two scrollbars. */
+${POP} > [role="listbox"] { gap: 0 !important; padding-block: 8px !important; overflow-y: auto !important; box-sizing: border-box; }
 ${POP} [role="listbox"] { gap: 0 !important; }
 ${POP} [role="option"] {
   min-height: 32px;
@@ -1400,7 +1417,7 @@ ${CARD} [data-profile-action] span[aria-hidden="true"] {
 .slack-broadcast-popup {
   position: fixed;
   z-index: 1000;
-  min-width: 300px;
+  box-sizing: border-box;
   padding: 8px 0;
   border-radius: 8px;
   background: var(--surface-popover, var(--surface-panel, #fff));
@@ -1426,6 +1443,14 @@ ${CARD} [data-profile-action] span[aria-hidden="true"] {
   color: #fff !important;
 }
 [data-slack-broadcast]:hover small { color: #fff !important; }
+.slack-broadcast-popup [data-completion-label] { overflow: hidden; }
+.slack-broadcast-popup small { overflow: hidden; text-overflow: ellipsis; }
+[data-slack-broadcast] .slack-person-agent { display: inline-flex; vertical-align: -2px; opacity: 0.7; }
+[data-slack-broadcast] .slack-person-initial {
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--text-standard) 14%, transparent);
+  font-size: 12px; font-weight: 700;
+}
 
 /* New message (DM) recipient list, like Slack's: a wide list under the
    "대상:" field with flat 32px rows, small rounded pictures and a light
@@ -2381,6 +2406,12 @@ const TRANSLATIONS = LANG === "en" ? {} : {
   Unread: t("읽지 않음", "Unread"),
   Solo: t("개인", "Solo"),
   Starred: t("즐겨찾기", "Starred"),
+  Favorites: t("즐겨찾기", "Favorites"),
+  "Personal space": t("개인 공간", "Personal space"),
+  "Join a community": t("커뮤니티 참여", "Join a community"),
+  "Create community": t("커뮤니티 만들기", "Create community"),
+  "Community settings": t("커뮤니티 설정", "Community settings"),
+  "Invite to community": t("커뮤니티에 초대", "Invite to community"),
   Team: t("팀", "Team"),
   Channels: t("채널", "Channel"),
   Forums: t("포럼", "Forums"),
@@ -2426,6 +2457,522 @@ const TRANSLATIONS = LANG === "en" ? {} : {
   "Delete channel": "채널 삭제",
   "Rename…": "이름 바꾸기…",
   "Remove message": "메시지 삭제",
+  // Settings window.
+  Settings: "설정",
+  Community: "커뮤니티",
+  "Local settings": "이 기기 설정",
+  "Custom emoji": "사용자 지정 이모티콘",
+  "Mobile app": "모바일 앱",
+  "Leave or remove": "나가기 또는 제거",
+  "Community admin": "커뮤니티 관리",
+  Membership: "멤버십",
+  Identity: "ID",
+  Security: "보안",
+  Appearance: "모양",
+  Notifications: "알림",
+  Shortcuts: "단축키",
+  "Agent setup": "에이전트 설정",
+  "Decisions API": "결정 API",
+  "Speech to text": "음성 텍스트 변환",
+  "Channel templates": "채널 템플릿",
+  "Software updates": "소프트웨어 업데이트",
+  Plugins: "플러그인",
+  "Manage plugins": "플러그인 관리",
+  // Settings: profile and this device.
+  "Update this community's profile. Other community profiles stay unchanged.": "이 커뮤니티의 프로필을 수정합니다. 다른 커뮤니티 프로필은 바뀌지 않습니다.",
+  "Display name": "표시 이름",
+  "Profile description (optional)": "프로필 소개 (선택)",
+  "Show my local time on my profile": "내 프로필에 현지 시간 표시",
+  "Time zone": "시간대",
+  "Settings only apply on this device.": "이 기기에만 적용되는 설정입니다.",
+  "This name is only visible to you. Other users can't see your display name for this community.": "이 이름은 나에게만 보입니다. 다른 사용자는 이 커뮤니티에 붙인 표시 이름을 볼 수 없습니다.",
+  "Reset name": "이름 초기화",
+  Cancel: "취소",
+  Save: "저장",
+  "New Solo chats": "새 개인 채팅",
+  "Chats you start with New chat in this community begin with this lifetime. You can change it in a chat's settings.": "이 커뮤니티에서 새 채팅으로 시작하는 채팅의 유지 기간입니다. 채팅 설정에서 바꿀 수 있습니다.",
+  Ongoing: "계속 유지",
+  "Repositories folder": "저장소 폴더",
+  "Allows your agents to work in existing code checkouts instead of cloning separate copies. Leave blank to use the default location.": "에이전트가 따로 복제하지 않고 기존 코드 체크아웃에서 작업하게 합니다. 비워 두면 기본 위치를 씁니다.",
+  "Default REPOS folder in each agent's workspace": "각 에이전트 작업 공간의 기본 REPOS 폴더",
+  "Choose folder…": "폴더 선택…",
+  "Restore default": "기본값 복원",
+  "Save folder": "폴더 저장",
+  "Community address": "커뮤니티 주소",
+  "This is the relay URL you use to connect to this community.": "이 커뮤니티에 연결할 때 쓰는 릴레이 URL입니다.",
+  "Copy URL": "URL 복사",
+  "Edit connection": "연결 수정",
+  "Cached data": "캐시된 데이터",
+  "Channels, messages and images this device saved from this community. Buzz loads them again as needed.": "이 기기가 이 커뮤니티에서 저장한 채널, 메시지, 이미지입니다. 필요하면 Buzz가 다시 불러옵니다.",
+  "Clear cache": "캐시 지우기",
+  // Agents page and an agent's panel.
+  "New agent": "새 에이전트",
+  "Create a new agent": "새 에이전트 만들기",
+  "Import an agent": "에이전트 가져오기",
+  "Make my bestie": "내 bot으로 지정",
+  "Open settings": "설정 열기",
+  "Copy public key": "공개 키 복사",
+  "Delete agent": "에이전트 삭제",
+  "Change avatar": "아바타 변경",
+  "Change name": "이름 변경",
+  Memory: "기억",
+  Attention: "관찰",
+  Harness: "하네스",
+  Thinking: "생각",
+  Automatic: "자동",
+  Default: "기본값",
+  "Auto-compact at": "자동 압축 기준",
+  "Compacts at this many tokens, or sooner if the model's context window fills first.": "이 토큰 수에 이르면 대화를 압축합니다. 모델의 컨텍스트 창이 먼저 차면 그 전에 압축합니다.",
+  "Harness default": "하네스 기본값",
+  Instructions: "지침",
+  "Core memories": "핵심 기억",
+  "Included in this agent's context for every session.": "모든 세션에서 이 에이전트의 컨텍스트에 들어갑니다.",
+  "No memories yet": "아직 기억이 없습니다",
+  Memories: "기억",
+  "Details the agent can look up as needed.": "에이전트가 필요할 때 찾아보는 세부 정보입니다.",
+  "Recent conversations": "최근 대화",
+  "View transcript": "기록 보기",
+  Workspace: "작업 폴더",
+  "Session scope": "세션 범위",
+  "Choose how your agent uses sessions to keep context.": "에이전트가 맥락을 이어 가려고 세션을 어떻게 쓸지 정합니다.",
+  "One session per thread": "스레드마다 세션 하나",
+  "One session per channel": "채널마다 세션 하나",
+  "One session per community": "커뮤니티마다 세션 하나",
+  // Attention card examples (rotating bubbles).
+  "Watch for customer feedback": "고객 피드백 지켜봐 줘",
+  "Tell me when this PR is approved": "이 PR이 승인되면 알려 줘",
+  "Watch for design approval": "디자인 승인 지켜봐 줘",
+  "Check in every Monday": "매주 월요일에 확인해 줘",
+  "Remind me to follow up tomorrow": "내일 후속 조치하라고 알려 줘",
+  "Watch for launch updates": "출시 소식 지켜봐 줘",
+  "Let me know when there's a reply": "답장이 오면 알려 줘",
+  "Tell me when someone needs help": "도움이 필요한 사람이 있으면 알려 줘",
+  "Watch for changes to the plan": "계획이 바뀌면 알려 줘",
+  "Tell me when we have a decision": "결정이 나면 알려 줘",
+  // Agents page tabs and create dialog.
+  "No shared agents found in this community yet.": "이 커뮤니티에는 아직 공유된 에이전트가 없습니다.",
+  "New team": "새 팀",
+  "Create agent": "에이전트 만들기",
+  Name: "이름",
+  "Choose a model": "모델 선택",
+  "Choose thinking": "생각 수준 선택",
+  // Activity filters.
+  Anyone: "모두",
+  People: "사람",
+  "just now": "방금",
+  // Search dialog.
+  Recents: "최근",
+  Move: "이동",
+  "Next group": "다음 그룹",
+  Previous: "이전",
+  Close: "닫기",
+  Back: "뒤로",
+  Filters: "필터",
+  "to add it": "키를 눌러 추가",
+  "Who sent it": "보낸 사람",
+  "Where it was sent": "보낸 곳",
+  "When it was sent": "보낸 시기",
+  "Before a day": "특정 날짜 이전",
+  "After a day": "특정 날짜 이후",
+  "On one day": "특정 날짜",
+  "Exact words": "정확한 문구",
+  "Messages one person sent. Type a name after it to pick someone, or me for your own.": "한 사람이 보낸 메시지입니다. 뒤에 이름을 입력해 사람을 고르거나, 내 메시지는 me를 입력하세요.",
+  "Messages one person sent. Type a name after it to pick someone, or": "한 사람이 보낸 메시지입니다. 뒤에 이름을 입력해 사람을 고르거나, 내 메시지는",
+  "for your own.": "를 입력하세요.",
+  Try: "예시",
+  "Your messages": "내 메시지",
+  "Discard changes?": "변경 사항을 버릴까요?",
+  "Your unsaved changes will be lost if you switch tabs.": "탭을 바꾸면 저장하지 않은 변경 사항이 사라집니다.",
+  "Keep editing": "계속 편집",
+  "Discard changes": "변경 사항 버리기",
+  "Discard": "버리기",
+  "Agent details": "에이전트 정보",
+  "Public key": "공개 키",
+  "Variables this agent starts with. They override the": "이 에이전트가 시작할 때 받는 변수입니다. 이름이 같은",
+  // Korean needs "보다" right after the link, so it goes inside the link.
+  "device-wide variables": "기기 전체 변수보다",
+  "with the same name.": "우선합니다.",
+  Variable: "변수",
+  Value: "값",
+  // The "↑ 3 unread" pill writes the number and the word as separate text.
+  unread: "개 안 읽음",
+  Terminal: "터미널",
+  // Conversation header "…" menu.
+  "Start Solo chat": "개인 채팅 시작",
+  "View channel details": "채널 세부 정보 보기",
+  "View canvas": "캔버스 보기",
+  "Hide conversation": "대화 숨기기",
+  // The + button's menu.
+  "New chat": "새 채팅",
+  "New channel": "새 채널",
+  "New DM": "새 DM",
+  "New workspace": "새 워크스페이스",
+  // Sidebar section "…" menu.
+  Filter: "필터",
+  Sort: "정렬",
+  "Move up": "위로 이동",
+  "Move down": "아래로 이동",
+  Unreads: "읽지 않음",
+  Active: "활성",
+  Recent: "최근",
+  Messages: "메시지",
+  "Add agent": "에이전트 추가",
+  "Add community": "커뮤니티 추가",
+  "Ask Bestie": "Bestie에게 묻기",
+  "Attach file": "파일 첨부",
+  "Automatically mention": "자동 멘션",
+  "Back to app": "앱으로 돌아가기",
+  "Cancel upload": "업로드 취소",
+  "Channel members": "채널 멤버",
+  "Channel settings": "채널 설정",
+  "Click to unmute or hold": "클릭해 음소거 해제, 또는 길게 누르기",
+  Formatting: "서식",
+  "Close formatting": "서식 닫기",
+  "Copy code": "코드 복사",
+  "Discard voice note": "음성 메모 삭제",
+  "Don't automatically mention in this thread": "이 스레드에서 자동 멘션 안 함",
+  "Draw on image": "이미지에 그리기",
+  "Emoji reactions": "이모티콘 반응",
+  "Expand diff": "diff 펼치기",
+  Huddle: "허들",
+  "In a huddle": "허들 중",
+  Inbox: "받은 편지함",
+  Like: "좋아요",
+  Unlike: "좋아요 취소",
+  "Link copied": "링크 복사됨",
+  "Manage mentions": "멘션 관리",
+  "Mark as spoiler": "스포일러로 표시",
+  "Remove spoiler": "스포일러 해제",
+  "Mention someone": "멘션하기",
+  "More actions": "작업 더 보기",
+  "More reactions": "반응 더 보기",
+  "Open huddle window": "허들 창 열기",
+  "Return huddle to drawer": "허들을 서랍으로 되돌리기",
+  Projects: "프로젝트",
+  React: "반응",
+  "Remove attachment": "첨부 삭제",
+  "Revert to original": "원래대로 되돌리기",
+  Share: "공유",
+  "Start direct message": "다이렉트 메시지 시작",
+  "Start transcript": "기록 시작",
+  "Stop transcript": "기록 중지",
+  "Status set": "상태 설정됨",
+  "This message has been edited": "수정된 메시지입니다",
+  Workflows: "워크플로",
+  // Tooltips and button names across the app.
+  "Hide sidebar": "사이드바 숨기기",
+  "Show sidebar": "사이드바 표시",
+  "Navigation history": "탐색 기록",
+  "Apps dock": "앱 독",
+  Apps: "앱",
+  Communities: "커뮤니티",
+  "Your profile": "내 프로필",
+  Online: "온라인",
+  Away: "자리 비움",
+  "Close Settings": "설정 닫기",
+  "Settings sections": "설정 섹션",
+  "Desktop delivery": "데스크톱 전달",
+  "Appearance preview": "모양 미리보기",
+  "Profile preview": "프로필 미리보기",
+  Avatar: "아바타",
+  "Edit avatar": "아바타 편집",
+  "Core plugins": "기본 플러그인",
+  "Plugin filters": "플러그인 필터",
+  "Close plugin details": "플러그인 정보 닫기",
+  "More plugin actions": "플러그인 작업 더 보기",
+  "Plugin updates": "플러그인 업데이트",
+  Sidebar: "사이드바",
+  Pages: "페이지",
+  "Subscribed channels": "구독한 채널",
+  "New Solo chat": "새 개인 채팅",
+  "Create channel": "채널 만들기",
+  "Create an agentbot": "에이전트봇 만들기",
+  Muted: "음소거됨",
+  "New options": "새로 만들기 옵션",
+  "Resize sidebar": "사이드바 크기 조절",
+  Conversation: "대화",
+  "Manage members": "멤버 관리",
+  "Pinned messages": "고정된 메시지",
+  "Start or join a huddle": "허들 시작 또는 참여",
+  "Channel actions": "채널 작업",
+  "Channel history": "채널 기록",
+  "Channel message history": "채널 메시지 기록",
+  "Message actions": "메시지 작업",
+  "Open image attachment": "이미지 첨부 열기",
+  "Add reaction": "반응 추가",
+  Reply: "답장",
+  "More message actions": "메시지 작업 더 보기",
+  "Conversation activity": "대화 활동",
+  "Mention controls": "멘션 도구",
+  "Mention a member": "멤버 멘션",
+  "Choose attachments": "첨부 파일 선택",
+  "Attach files": "파일 첨부",
+  "Emoji controls": "이모티콘 도구",
+  "Emoji and GIFS": "이모티콘 및 GIF",
+  "Emoji and GIFs": "이모티콘 및 GIF",
+  "Record voice note": "음성 메모 녹음",
+  "Toggle formatting": "서식 표시/숨기기",
+  "App notifications": "앱 알림",
+  "Activity tabs": "활동 탭",
+  "Activity type": "활동 유형",
+  "From anyone": "모든 사람",
+  "Agent tabs": "에이전트 탭",
+  "Your agents": "내 에이전트",
+  "Your teams": "내 팀",
+  Marketplace: "마켓플레이스",
+  Model: "모델",
+  // Plugin update dialog.
+  Update: "업데이트",
+  "No declared access changes": "선언된 접근 권한 변경 없음",
+  "Plugins can access your computer beyond these declarations. Only update code you trust.": "플러그인은 이 선언 밖에서도 컴퓨터에 접근할 수 있습니다. 믿을 수 있는 코드만 업데이트하세요.",
+  "View unchanged declarations": "바뀌지 않은 선언 보기",
+  "Lets macOS correct misspelled words in messages. Turn correction on or off from the message box's Spelling and Grammar menu.": "macOS가 메시지의 철자 오류를 고칠 수 있게 합니다. 메시지 상자의 맞춤법 및 문법 메뉴에서 수정을 켜고 끌 수 있습니다.",
+  "Applies to each agent from its next turn. A session that is running a turn changes when the turn ends. Agents in the standalone agent host get a change when it next starts. Mesh agents do not get the base instructions.": "각 에이전트의 다음 턴부터 적용됩니다. 턴을 진행 중인 세션은 그 턴이 끝날 때 바뀝니다. 독립 에이전트 호스트의 에이전트는 다음에 시작할 때 바뀝니다. Mesh 에이전트는 기본 지침을 받지 않습니다.",
+  // Decisions API intro: "Agents, plugins and features like Attention can use…"
+  plugins: "플러그인",
+  "and features like": "그리고",
+  "can use this API for quick, inexpensive judgments, such as whether a watched event should wake your agent. Your chosen provider handles these questions and receives the message text sent with them, which may come from private channels.": "같은 기능이 이 API로 빠르고 저렴하게 판단합니다. 예를 들어 지켜보던 이벤트가 에이전트를 깨워야 하는지 판단합니다. 선택한 제공자가 이 질문을 처리하며 함께 보낸 메시지 텍스트를 받습니다. 이 텍스트는 비공개 채널에서 온 것일 수 있습니다.",
+  // Speech to text: "Uses your <app.builderlab.xyz> sign-in."
+  "Uses your": "",
+  "sign-in.": "로그인을 사용합니다.",
+  "Remove from this device": "이 기기에서 제거",
+  Links: "링크",
+  "Run buzz auth desktop pair in a terminal to let a command-line tool use Buzz as you.": "명령줄 도구가 나로 Buzz를 쓰게 하려면 터미널에서 buzz auth desktop pair를 실행하세요.",
+  // Settings: custom emoji.
+  "Share custom emoji on this relay. Use": "이 릴레이에 사용자 지정 이모티콘을 공유합니다. 메시지와 반응에서",
+  "in messages and reactions.": "형식으로 씁니다.",
+  "My emojis": "내 이모티콘",
+  "Upload an image": "이미지 올리기",
+  "Upload a GIF, PNG, JPEG, or WebP. Square images work best.": "GIF, PNG, JPEG, WebP를 올릴 수 있습니다. 정사각형 이미지가 가장 잘 맞습니다.",
+  "Upload image": "이미지 올리기",
+  // Settings: leave or remove, membership.
+  "Remove community from Buzz on this device or leave community completely.": "이 기기의 Buzz에서 커뮤니티를 제거하거나, 커뮤니티에서 완전히 나갑니다.",
+  "Remove community": "커뮤니티 제거",
+  "Removes community connection and data from Buzz on this device only. Your membership won't change.": "이 기기의 Buzz에서만 커뮤니티 연결과 데이터를 제거합니다. 멤버십은 그대로입니다.",
+  "Leave community": "커뮤니티 나가기",
+  "Ends your membership and removes community from this device. Rejoining may require a new invite.": "멤버십을 끝내고 이 기기에서 커뮤니티를 제거합니다. 다시 가입하려면 새 초대가 필요할 수 있습니다.",
+  Members: "멤버",
+  "Members ·": "멤버 ·",
+  Member: "멤버",
+  Invite: "초대",
+  "Search members": "멤버 검색",
+  Owner: "소유자",
+  Admin: "관리자",
+  "· You": "· 나",
+  // Settings: identity and security.
+  "Your identity is shared across communities.": "ID는 모든 커뮤니티에서 공유됩니다.",
+  "Backed up": "백업됨",
+  "Your private key": "내 개인 키",
+  "This key is stored securely on this device.": "이 키는 이 기기에 안전하게 저장되어 있습니다.",
+  "A backup is saved with": "백업 저장 위치:",
+  "Save a copy from the private key menu to use this ID on another device. Lose every copy and you lose this ID.": "다른 기기에서 이 ID를 쓰려면 개인 키 메뉴에서 사본을 저장하세요. 사본을 모두 잃으면 이 ID도 잃습니다.",
+  "Anyone with this key can act as you. Never share it.": "이 키가 있으면 누구나 나로 행동할 수 있습니다. 절대 공유하지 마세요.",
+  "Community sign-ins": "커뮤니티 로그인",
+  "Accounts you use to verify who you are and access your communities.": "신원을 확인하고 커뮤니티에 접속할 때 쓰는 계정입니다.",
+  "Signed in as": "로그인 계정",
+  "Signed in": "로그인됨",
+  "Connected to": "연결 대상",
+  "Sign out": "로그아웃",
+  "Tools paired on this device, and applications you authorize to act as you.": "이 기기와 연결된 도구, 그리고 나로 행동하도록 허용한 애플리케이션입니다.",
+  "Paired command-line tools": "연결된 명령줄 도구",
+  "No paired tools": "연결된 도구가 없습니다",
+  "Authorize external identity": "외부 ID 승인",
+  "Use this for an application that keeps its own agent key. Only authorize a public key you recognize. This ownership proof has no time or event-kind limits.": "자체 에이전트 키를 가진 애플리케이션에 사용합니다. 아는 공개 키만 승인하세요. 이 소유 증명에는 시간이나 이벤트 종류 제한이 없습니다.",
+  "Application public key (hex)": "애플리케이션 공개 키 (hex)",
+  "Copy this public key from the application's identity settings.": "애플리케이션의 ID 설정에서 이 공개 키를 복사하세요.",
+  "Authorize identity": "ID 승인",
+  // Settings: appearance.
+  Interface: "인터페이스",
+  Mode: "모드",
+  System: "시스템",
+  Light: "라이트",
+  Dark: "다크",
+  "Interface size": "인터페이스 크기",
+  "Accent color": "강조 색상",
+  "Vibe level": "분위기",
+  Clock: "시계",
+  "System uses your device's time format.": "시스템은 기기의 시간 형식을 따릅니다.",
+  "Show seconds": "초 표시",
+  "Show time zone details on profiles": "프로필에 시간대 정보 표시",
+  "With someone's local time, shows how far ahead or behind you they are and their time zone.": "상대의 현지 시간과 함께 나와의 시차와 시간대를 보여 줍니다.",
+  Conversations: "대화",
+  "Message density": "메시지 밀도",
+  "Compact shows conversations as a flat list that fits more messages on screen.": "Compact는 대화를 단순한 목록으로 보여 줘 한 화면에 메시지를 더 많이 담습니다.",
+  "Compact flat-list messages use the full conversation width.": "Compact 목록형 메시지는 대화 영역 너비를 모두 씁니다.",
+  "Message timestamps": "메시지 시간",
+  "Hidden times stay available to screen readers.": "숨긴 시간도 화면 낭독기에서는 읽힙니다.",
+  Show: "표시",
+  Open: "열기",
+  "Your agent's latest message": "에이전트의 최근 메시지",
+  "When your agent's latest message in a channel or thread is a longer one, open it in full or show its opening summary with Show more, like earlier ones.": "채널이나 스레드에서 에이전트의 최근 메시지가 길 때, 전체를 펼칠지 이전 메시지처럼 앞부분과 더 보기로 보여 줄지 정합니다.",
+  "Follow-up behavior": "후속 메시지 처리",
+  "In Solo, send follow-ups immediately or queue them until the agent finishes its previous response.": "개인 채팅에서 후속 메시지를 바로 보낼지, 에이전트가 이전 응답을 마칠 때까지 대기열에 둘지 정합니다.",
+  "Send immediately": "바로 보내기",
+  "Open threads in": "스레드 여는 위치",
+  "New threads open here. Inline opens threads, profiles and links over the conversation instead of in tabs; calls, canvases and apps still open as tabs. Already-open threads stay where you placed them.": "새 스레드가 여기에서 열립니다. 인라인은 스레드, 프로필, 링크를 탭 대신 대화 위에 엽니다. 통화, 캔버스, 앱은 계속 탭으로 열립니다. 이미 열린 스레드는 둔 자리에 그대로 있습니다.",
+  "Side pane": "옆 패널",
+  "Allow automatic spelling correction": "맞춤법 자동 수정 허용",
+  "Lets macOS correct misspelled words in messages.": "macOS가 메시지의 철자 오류를 고칠 수 있게 합니다.",
+  "Turn correction on or off from the message box's Spelling and Grammar menu.": "메시지 상자의 맞춤법 및 문법 메뉴에서 수정을 켜고 끌 수 있습니다.",
+  "Disable formatting while typing": "입력 중 서식 적용 끄기",
+  "Bold, code, lists and other Markdown stay as plain characters until you send, and the formatting toolbar and shortcuts are turned off.": "굵게, 코드, 목록 같은 마크다운이 보낼 때까지 일반 문자로 남고, 서식 도구 막대와 단축키가 꺼집니다.",
+  "Show unread first in search": "검색에서 읽지 않은 항목 먼저 표시",
+  "With nothing typed, search leads with unread channels and DMs and selects the newest.": "아무것도 입력하지 않으면 읽지 않은 채널과 DM을 먼저 보여 주고 가장 최근 항목을 선택합니다.",
+  "Search this device as you type": "입력하는 동안 이 기기에서 검색",
+  "Search shows matching messages this device already received as you type, before the community's results arrive.": "입력하는 동안, 커뮤니티 결과가 오기 전에 이 기기가 이미 받은 메시지 중 일치하는 것을 보여 줍니다.",
+  "Sort messages by": "메시지 정렬 기준",
+  "Where the relay supports sorting, new searches of one conversation start in this order. Sort messages in the search field changes only that search.": "릴레이가 정렬을 지원하면 대화 하나를 새로 검색할 때 이 순서로 시작합니다. 검색창의 메시지 정렬은 그 검색에만 적용됩니다.",
+  "Most relevant": "관련도순",
+  // Settings: notifications.
+  "Notify me about": "알림 받을 항목",
+  "Thread replies": "스레드 답글",
+  "Solo chat completions": "개인 채팅 완료",
+  Delivery: "전달 방식",
+  "Desktop alerts": "데스크톱 알림",
+  "Check permission": "권한 확인",
+  "Notify while viewing": "보고 있을 때도 알림",
+  "Include direct messages in the conversation you're viewing.": "보고 있는 대화의 다이렉트 메시지도 알림을 받습니다.",
+  Sound: "소리",
+  "Choose a sound to preview it.": "소리를 고르면 미리 들을 수 있습니다.",
+  "@Mentions": "@멘션",
+  "Dock unread badge": "Dock 읽지 않음 배지",
+  "Shows a dot for unread activity in the selected community. It doesn't show a message count.": "선택한 커뮤니티에 읽지 않은 활동이 있으면 점을 표시합니다. 메시지 수는 표시하지 않습니다.",
+  "Buzz can show Dock badges.": "Buzz가 Dock 배지를 표시할 수 있습니다.",
+  "Check Dock permission": "Dock 권한 확인",
+  // Settings: agents, decisions, speech, templates, updates.
+  "Harness defaults": "하네스 기본값",
+  "Unavailable for this account": "이 계정에서는 사용할 수 없음",
+  "Default model": "기본 모델",
+  Medium: "중간",
+  "Install Codex integration": "Codex 연동 설치",
+  "Set up Goose": "Goose 설정",
+  "Environment variables": "환경 변수",
+  "Variables every local agent on this device starts with.": "이 기기의 모든 로컬 에이전트가 시작할 때 받는 변수입니다.",
+  "Add variable": "변수 추가",
+  "No variables yet": "아직 변수가 없습니다",
+  "Agent behavior": "에이전트 동작",
+  "Remember mentioned agents": "멘션한 에이전트 기억",
+  "Keep the same agents selected for your next message in this channel or thread.": "이 채널이나 스레드에서 다음 메시지에도 같은 에이전트를 선택해 둡니다.",
+  "Keep this Mac awake": "이 Mac 깨어 있게 유지",
+  "So agents can keep answering. Closing the lid still puts it to sleep.": "에이전트가 계속 답할 수 있게 합니다. 덮개를 닫으면 여전히 잠자기에 들어갑니다.",
+  Off: "끔",
+  On: "켬",
+  "Base instructions": "기본 지침",
+  "What Buzz tells every agent on this device before its own instructions. You can turn some sections off or replace them with your own text.": "Buzz가 이 기기의 모든 에이전트에게 각자의 지침보다 먼저 전하는 내용입니다. 일부 항목은 끄거나 직접 쓴 내용으로 바꿀 수 있습니다.",
+  "Opening lines": "시작 문구",
+  Trust: "신뢰",
+  "Buzz Tools": "Buzz 도구",
+  "Decision provider": "결정 제공자",
+  "TypeSafe API key": "TypeSafe API 키",
+  "Your key will be stored securely on this computer.": "키는 이 컴퓨터에 안전하게 저장됩니다.",
+  "Features that listen turn what you say into text with this provider. It receives the audio while you speak.": "음성을 듣는 기능은 이 제공자를 통해 말한 내용을 텍스트로 바꿉니다. 말하는 동안 제공자가 음성을 받습니다.",
+  "Speech provider": "음성 인식 제공자",
+  "Use your Builderlab account. Billed to the community.": "Builderlab 계정을 사용합니다. 요금은 커뮤니티에 청구됩니다.",
+  Email: "이메일",
+  "Manage account": "계정 관리",
+  "Builderlab speech to text is unavailable for this account.": "이 계정에서는 Builderlab 음성 텍스트 변환을 쓸 수 없습니다.",
+  "Try it": "사용해 보기",
+  "Start listening": "듣기 시작",
+  "No channel templates yet": "아직 채널 템플릿이 없습니다",
+  "Start new channels with your agents, teams and a Canvas already in place.": "에이전트, 팀, 캔버스를 미리 갖춘 채로 새 채널을 시작합니다.",
+  "New template": "새 템플릿",
+  "You're on the latest version.": "최신 버전을 사용 중입니다.",
+  "Check again": "다시 확인",
+  "Build details": "빌드 정보",
+  // Settings: plugin list (the plugins' own names and blurbs stay as they are).
+  Add: "추가",
+  Essential: "필수",
+  Essentials: "필수",
+  Required: "필수",
+  Enable: "켜기",
+  Disable: "끄기",
+  "All plugins": "모든 플러그인",
+  "Search plugins": "플러그인 검색",
+  "Search plugins…": "플러그인 검색…",
+  Communication: "커뮤니케이션",
+  "Agent tools": "에이전트 도구",
+  "Developer tools & integrations": "개발 도구 및 연동",
+  "People & communities": "사람 및 커뮤니티",
+  Productivity: "생산성",
+  Other: "기타",
+  Installed: "설치됨",
+  "Up to date": "최신 상태",
+  "Jump to latest": "최신 메시지로 이동",
+  "Jump to present": "최신 메시지로 이동",
+  "Check for updates": "업데이트 확인",
+  "Source folder": "소스 폴더",
+  Details: "세부 정보",
+  Identifier: "식별자",
+  Revision: "리비전",
+  Signature: "서명",
+  Unsigned: "서명 없음",
+  // Settings: keyboard shortcuts.
+  "Sending messages": "메시지 보내기",
+  "Editing messages": "메시지 편집",
+  "Edit last message with Up Arrow": "위쪽 화살표로 마지막 메시지 편집",
+  "When the composer is empty, Up Arrow edits your most recent editable message instead of selecting messages.": "입력창이 비어 있을 때 위쪽 화살표를 누르면 메시지를 선택하는 대신 가장 최근에 편집할 수 있는 메시지를 편집합니다.",
+  Home: "홈",
+  "Go back": "뒤로",
+  "Go forward": "앞으로",
+  "Increase interface size": "인터페이스 크게",
+  "Decrease interface size": "인터페이스 작게",
+  "Reset interface size": "인터페이스 크기 초기화",
+  "Search Buzz": "Buzz 검색",
+  "Search this conversation": "이 대화에서 검색",
+  "Find on screen": "화면에서 찾기",
+  "Previous search result": "이전 검색 결과",
+  "Next search result": "다음 검색 결과",
+  "Open New menu": "새로 만들기 메뉴 열기",
+  "Mark all as read": "모두 읽음으로 표시",
+  "Switch to next community": "다음 커뮤니티로 이동",
+  "Switch to previous community": "이전 커뮤니티로 이동",
+  "Open Settings": "설정 열기",
+  "Reserved by Buzz": "Buzz 예약",
+  "Show keyboard shortcuts": "키보드 단축키 보기",
+  "Set a status": "상태 설정",
+  "Focus message box": "메시지 상자로 이동",
+  "Focus main pane": "메인 패널로 이동",
+  "Focus side pane": "옆 패널로 이동",
+  "Edit selected message": "선택한 메시지 편집",
+  "React to selected message": "선택한 메시지에 반응",
+  "React to latest message": "최근 메시지에 반응",
+  "Reply in thread to selected message": "선택한 메시지에 스레드로 답장",
+  "Mark as unread from selected message": "선택한 메시지부터 읽지 않음으로 표시",
+  "Delete selected message": "선택한 메시지 삭제",
+  "Quote selected text": "선택한 텍스트 인용",
+  "Reload Buzz": "Buzz 새로고침",
+  "Reload Buzz and restart agents": "Buzz 새로고침 및 에이전트 재시작",
+  "Open unread in Activity": "내 활동에서 읽지 않음 열기",
+  "Open threads in Activity": "내 활동에서 스레드 열기",
+  "Open mentions in Activity": "내 활동에서 멘션 열기",
+  "Open DMs in Activity": "내 활동에서 DM 열기",
+  "Archive chat": "채팅 보관",
+  "Previous conversation": "이전 대화",
+  "Next conversation": "다음 대화",
+  "Previous unread conversation": "이전 읽지 않은 대화",
+  "Next unread conversation": "다음 읽지 않은 대화",
+  "Mark conversation as read": "대화를 읽음으로 표시",
+  Emoji: "이모티콘",
+  "Open GIF picker": "GIF 선택기 열기",
+  "Toggle channel terminal": "채널 터미널 열기/닫기",
+  "Message formatting": "메시지 서식",
+  "Built into the message editor. These work while you type and can't be changed.": "메시지 편집기에 내장된 단축키로, 입력 중에 작동하며 바꿀 수 없습니다.",
+  Bold: "굵게",
+  Italic: "기울임꼴",
+  Strikethrough: "취소선",
+  Spoiler: "스포일러",
+  Code: "코드",
+  "Code block": "코드 블록",
+  "Bullet list": "글머리 기호 목록",
+  "Ordered list": "번호 매기기 목록",
+  Quote: "인용",
+  "Add or edit link": "링크 추가/편집",
+  Undo: "실행 취소",
+  Redo: "다시 실행",
+  "Send message": "메시지 보내기",
+  "New line": "줄바꿈",
+  "Reset all shortcuts": "모든 단축키 초기화",
+  Delete: "삭제",
 };
 const TRANSLATION_PATTERNS = LANG === "en" ? [] : [
   [/^(\d+) (?:person|people) selected$/, "$1명 선택됨"],
@@ -2440,8 +2987,58 @@ const TRANSLATION_PATTERNS = LANG === "en" ? [] : [
   [/^(\d+) repl(?:y|ies)$/, "답글 $1개"],
   [/^Last reply (.+)$/, "마지막 답글 $1"],
   [/^Remove from (.+)$/, "$1에서 제거"],
-  [/^(\d+) unread$/, t("$1개 안 읽음", "$1 unread")],
+  [/^(\d+)\s+unread$/, t("$1개 안 읽음", "$1 unread")],
   [/^(\d+) more$/, t("$1개 더 보기", "$1 more")],
+  // Settings window.
+  [/^(\d+) of (\d+) characters$/, "$1/$2자"],
+  [/^Version (\S+)$/, "버전 $1"],
+  // Create agent dialog footer ("Runs on your X account. Usage and billing are at" + link + ".").
+  [/^Runs on your (.+?) account\. Usage and billing are at$/, "$1 계정에서 실행됩니다. 사용량과 결제 확인:"],
+  [/^(.+?) remote agents are unavailable for this account\.$/, "이 계정에서는 $1 원격 에이전트를 쓸 수 없습니다."],
+  // Activity rows: "A and B reacted", "A, B and C reacted", "in #channel", "in DM with …".
+  [/^(.+) and (.+?) reacted$/, "$1, $2 님이 반응했습니다"],
+  [/^(.+?) reacted$/, "$1 님이 반응했습니다"],
+  [/^in DM with (.+)$/, "$1 님과의 DM"],
+  // Channel names only (contain #, _, - or non-ASCII), so "in progress" stays.
+  [/^in ((?=\S*[#_\-\u0080-\uffff])\S+)$/, "$1에서"],
+  [/^(\d+) minutes? ago$/, "$1분 전"],
+  [/^(\d+) hours? ago$/, "$1시간 전"],
+  [/^(\d+) days? ago$/, "$1일 전"],
+  [/^on (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{1,2})$/, (_, month, day) => `${"JanFebMarAprMayJunJulAugSepOctNovDec".indexOf(month) / 3 + 1}월 ${day}일`],
+  // Search dialog.
+  [/^(\d+) members?$/, "멤버 $1명"],
+  [/^Migrated from Slack (.+)$/, "Slack $1에서 옮겨 옴"],
+  [/^(?:· )?Type one, or press$/, "· 하나를 입력하거나"],
+  [/^Ask (.+)$/, "$1에게 묻기"],
+  [/^Automatic · (.+)$/, "자동 · $1"],
+  [/^Thread ([0-9a-f]{6,})$/, "스레드 $1"],
+  [/^Thread ([0-9a-f]{6,}) · (.+?) at (.+)$/, "스레드 $1 · $2 $3"],
+  [/^(.+?) at (오전|오후) (.+)$/, "$1 $2 $3"],
+  [/^Let (.+) watch for updates and check in on a schedule\. Runs while Buzz is open on this device\.$/, "$1이(가) 업데이트를 지켜보고 정해진 일정에 확인하게 합니다. 이 기기에서 Buzz가 열려 있을 때 작동합니다."],
+  [/^Attention lets (.+) watch for messages and updates across Buzz, then act or notify you based on your instructions\. Send (.+) a message to get started\.$/, "관찰 기능으로 $1이(가) Buzz 전체의 메시지와 업데이트를 지켜보고, 지침에 따라 행동하거나 알려 줍니다. 시작하려면 $2에게 메시지를 보내세요."],
+  [/^The folder (.+) works in\. Use ~\/ for your home folder\.$/, "$1이(가) 작업하는 폴더입니다. 홈 폴더는 ~/로 쓰세요."],
+  [/^Undo \((.+)\)$/, "실행 취소 ($1)"],
+  [/^Redo \((.+)\)$/, "다시 실행 ($1)"],
+  [/^Community switcher: (.+)$/, "커뮤니티 전환: $1"],
+  [/^Your status: (.+)$/, "내 상태: $1"],
+  [/^Copy community URL, (.+)$/, "커뮤니티 URL 복사, $1"],
+  [/^(\w+) accent color$/, "$1 강조 색상"],
+  [/^More actions for (.+)$/, "$1 작업 더 보기"],
+  [/^Show fewer in (.+)$/, "$1 간단히 보기"],
+  [/^(\d+) other participants?$/, "외 $1명"],
+  [/^(\d+) unread conversations? above$/, "위에 읽지 않은 대화 $1개"],
+  [/^(\d+) unread conversations? below$/, "아래에 읽지 않은 대화 $1개"],
+  [/^(\d+) images?$/, "이미지 $1개"],
+  [/^Update (?!available\b)([A-Z].{0,40})$/, "$1 업데이트"],
+  [/^Channels, messages and images this device saved from this community\. Buzz loads them again as needed\. Clearing also cancels uploads in progress\. Uses (.+) on this device\.$/, "이 기기가 이 커뮤니티에서 저장한 채널, 메시지, 이미지입니다. 필요하면 Buzz가 다시 불러옵니다. 지우면 진행 중인 업로드도 취소됩니다. 이 기기에서 $1를 쓰고 있습니다."],
+  [/^Show all \((\d+)\)$/, "모두 보기 ($1)"],
+  [/^Community emoji \((\d+)\)$/, "커뮤니티 이모티콘 ($1)"],
+  [/^Clearing also cancels uploads in progress\. Uses (.+) on this device\.$/, "지우면 진행 중인 업로드도 취소됩니다. 이 기기에서 $1를 쓰고 있습니다."],
+  [/^Manage members and access to (.+)\.$/, "$1의 멤버와 접근 권한을 관리합니다."],
+  [/^your (\S+) account$/, "$1 계정"],
+  [/^Switch to community (\d+) in the switcher$/, "전환기의 $1번째 커뮤니티로 이동"],
+  [/^Send with (\S+) Enter$/, "$1 Enter로 보내기"],
+  [/^Enter adds a new line\. (\S+) Enter sends your message\.$/, "Enter는 줄바꿈, $1 Enter는 보내기입니다."],
 ];
 // Inside a message row only the thread summary ("4 replies") is translated.
 const TRANSLATE_INSIDE = "[data-thread-summary]";
@@ -2450,26 +3047,25 @@ const SKIP_TEXT = "[data-highlight-surface], [data-composer-surface], [contented
 function translateText(node) {
   const raw = node.nodeValue;
   const text = raw && raw.trim();
-  if (!text || text.length > 80) return;
+  if (!text || text.length > 300) return;
   const parent = node.parentElement;
   if (!parent || (parent.closest(SKIP_TEXT) && !parent.closest(TRANSLATE_INSIDE))) return;
-  let next = Object.hasOwn(TRANSLATIONS, text) ? TRANSLATIONS[text] : undefined;
-  if (next === undefined) {
-    for (const [pattern, replacement] of TRANSLATION_PATTERNS) {
-      if (pattern.test(text)) {
-        next = text.replace(pattern, replacement);
-        break;
-      }
-    }
-  }
+  // A dock tab's tooltip uses the same name as the renamed dock label.
+  const dock = Object.hasOwn(DOCK_TIPS, text) && document.querySelector(".shell-side-dock :hover") ? DOCK_TIPS[text] : undefined;
+  const next = dock ?? translated(text);
   if (next !== undefined && next !== text) node.nodeValue = raw.replace(text, next);
 }
 
 function translated(text) {
+  // Buzz writes some apostrophes curly ("you’re"); the table uses straight ones.
+  text = text.replace(/[\u2018\u2019]/g, "'");
   if (Object.hasOwn(TRANSLATIONS, text)) return TRANSLATIONS[text];
   for (const [pattern, replacement] of TRANSLATION_PATTERNS) {
     if (pattern.test(text)) return text.replace(pattern, replacement);
   }
+  // Tooltips carry their shortcut after the name: "Terminal (⌘J)".
+  const keyed = /^(.+?) (\([^()]*[\u2318\u21e7\u2325\u2303][^()]*\))$/.exec(text);
+  if (keyed && Object.hasOwn(TRANSLATIONS, keyed[1])) return `${TRANSLATIONS[keyed[1]]} ${keyed[2]}`;
   return undefined;
 }
 
@@ -2511,6 +3107,14 @@ function translatePlaceholders(root) {
     const next = value && translated(value);
     if (next && next !== value) input.setAttribute("placeholder", next);
   }
+  // The browser's own tooltip shows the title attribute.
+  const titled = root.matches?.("[title]") ? [root] : [...(root.querySelectorAll?.("[title]") ?? [])];
+  for (const el of titled) {
+    if (el.closest(SKIP_TEXT)) continue;
+    const value = el.getAttribute("title");
+    const next = value && translated(value.trim());
+    if (next && next !== value) el.setAttribute("title", next);
+  }
 }
 
 function translateTree(root) {
@@ -2533,7 +3137,10 @@ function startTranslations(ctx) {
     translateTree(document.body);
     const observer = new MutationObserver((records) => {
       for (const record of records) {
-        if (record.type === "characterData") {
+        if (record.type === "attributes") {
+          if (LANG !== "en") translatePlaceholders(record.target);
+        }
+        else if (record.type === "characterData") {
           translateText(record.target);
           const item = record.target.parentElement?.closest?.('.buzz-menu-item, [data-thread-summary] [class~="buzz-button-label"]');
           if (item && LANG !== "en") translateMenuItems(item);
@@ -2541,7 +3148,7 @@ function startTranslations(ctx) {
         else for (const added of record.addedNodes) translateTree(added);
       }
     });
-    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["title", "placeholder"] });
     return () => observer.disconnect();
   });
 }
@@ -2700,9 +3307,14 @@ function addDockNewButton(ctx) {
     // Buzz's button sits in a round backing of its own. Hide the largest box
     // around it that is still button-sized, so no empty circle is left.
     const hidden = new Set();
+    // Measuring sizes forces a layout, so it runs at most once a frame and
+    // only when Buzz has put in a new button (not on every DOM change).
+    let lastTarget;
+    let frame = 0;
     const hideBacking = () => {
       const target = document.querySelector(`${SIDEBAR} [aria-label="New options"]`);
-      if (!target) return;
+      if (!target || target === lastTarget) return;
+      lastTarget = target;
       let box = target;
       while (box.parentElement) {
         const rect = box.parentElement.getBoundingClientRect();
@@ -2715,12 +3327,241 @@ function addDockNewButton(ctx) {
       }
     };
     hideBacking();
-    const observer = new MutationObserver(hideBacking);
+    const observer = new MutationObserver(() => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        hideBacking();
+      });
+    });
     observer.observe(document.body, { childList: true, subtree: true });
     return () => {
       observer.disconnect();
+      cancelAnimationFrame(frame);
       hidden.forEach((box) => (box.style.visibility = ""));
       button.remove();
+    };
+  });
+}
+
+// ---- Left bar for Buzz versions without a dock (1.0.12+) -----------------
+
+const HOME_ICON = DOCK_ICON_OVERRIDES["buzz.channels"];
+// Buzz's own pages that sat in the dock: their sidebar rows are hidden and
+// these left-bar buttons press them. Matched by the row's text.
+const BOT_ICON = "M12 8V4H8M4 12a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v4a4 4 0 0 1-4 4H8a4 4 0 0 1-4-4zM2 14h2M20 14h2M15 13v2M9 13v2";
+const AGENTS_ICON = "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75";
+const RAIL_ITEMS = [
+  { id: "bot", label: DOCK_RENAMES.bestie, icon: BOT_ICON, rowText: ["Create an agent", "에이전트 만들기"] },
+  { id: "home", label: DOCK_RENAMES.channels, icon: HOME_ICON },
+  ...DOCK_APPS.map((app) => ({ id: app.id, label: app.label, icon: app.icon, activity: app.activity })),
+  { id: "agents", label: t("에이전트", "Agents"), icon: AGENTS_ICON, rowText: ["Agents", "에이전트"] },
+];
+// This plugin's own dock pages draw their icon in white; those rows are
+// what the left bar replaces.
+const DOCK_ICON_MARK = encodeURIComponent(COLORS.textStrong);
+
+function railCss(c) {
+  const on = "body:has(.slack-rail)";
+  return `
+.slack-rail {
+  position: fixed;
+  left: 0;
+  bottom: 0;
+  width: ${RAIL_WIDTH}px;
+  z-index: 4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding-top: 6px;
+  background: ${c.chrome};
+  color: ${c.textMuted};
+  font: 600 11px/1.2 var(--font-sans, system-ui);
+}
+.slack-rail-item {
+  all: unset;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  width: ${RAIL_WIDTH}px;
+  cursor: pointer;
+  color: ${c.textMuted};
+}
+.slack-rail-tile {
+  display: grid;
+  place-items: center;
+  width: ${DOCK_TILE}px;
+  height: ${DOCK_TILE}px;
+  border-radius: 9px;
+}
+.slack-rail-tile svg { width: ${DOCK_ICON}px; height: ${DOCK_ICON}px; }
+.slack-rail-item:hover .slack-rail-tile { background: ${c.hover}; }
+.slack-rail-item:hover, .slack-rail-item[data-active] { color: ${c.textStrong}; }
+.slack-rail-item[data-active] .slack-rail-tile { background: ${c.dockSelected}; }
+.slack-rail-item[data-active] .slack-rail-tile path { fill: currentColor; }
+/* Room for the bar: the workspace moves right and loses Buzz's outer inset,
+   so the sidebar starts right at the bar as in Slack. */
+${on} .shell-workspace {
+  padding-left: ${RAIL_WIDTH}px !important;
+  padding-top: 0 !important;
+  box-sizing: border-box;
+  background: transparent !important;
+}
+/* Conversation and thread panels join into one card, square where they
+   meet; only the far right corners stay round. */
+${on} [data-panel-cards] { gap: 0 !important; column-gap: 0 !important; }
+${on} [data-panel-cards] :is(.panel, .panel::before, .panel::after) { border-radius: 0 !important; }
+${on} [data-panel-cards] {
+  border-radius: 0 ${CARD_RADIUS}px ${CARD_RADIUS}px 0;
+  overflow: hidden;
+}
+${on} .shell-body { padding-left: 0 !important; }
+/* The community switcher (top) and your profile (bottom) move from the top
+   bar into the left bar, as in Slack. */
+${on} .shell-actions-fixed > nav {
+  position: fixed !important;
+  left: ${(RAIL_WIDTH - DOCK_TILE) / 2}px;
+  top: calc(var(--slack-rail-top, 44px) + 8px);
+  z-index: 5;
+}
+/* Slack's workspace tile: a 36px rounded square with the initial. */
+${on} .shell-actions-fixed > nav :is(button, button > *, button .buzz-avatar, button img) {
+  width: ${DOCK_TILE}px !important;
+  height: ${DOCK_TILE}px !important;
+  min-width: ${DOCK_TILE}px !important;
+  border-radius: 8px !important;
+  corner-shape: round !important;
+}
+${on} .shell-actions-fixed > nav button {
+  padding: 0 !important;
+  font-size: 16px !important;
+  font-weight: 700 !important;
+  opacity: 1 !important;
+}
+${on} .shell-actions-fixed > button[data-icon-variant="avatar"] {
+  position: fixed !important;
+  left: ${(RAIL_WIDTH - 32) / 2}px;
+  bottom: 16px;
+  width: 32px !important;
+  height: 32px !important;
+  z-index: 5;
+}
+${on} .slack-rail { padding-top: 58px; }
+${on} .slack-new-button { bottom: 60px !important; }
+/* The pinned rows (스레드, 멘션…) show at the top with no 플러그인 title;
+   rows the left bar already has are hidden. */
+${on} [data-sidebar-section="pages"] .navigation-section-heading { display: none !important; }
+${on} nav.shell-pages > [data-slack-railed] { display: none !important; }
+/* Buzz 1.0.12 draws each sidebar section as its own padded card; Slack's
+   sections run on in one list. */
+${on} [data-sidebar-list-content] { gap: 0 !important; padding-top: 4px !important; }
+${on} ${SIDEBAR} [data-sidebar-card] {
+  padding-block: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+`;
+}
+
+function addLeftRail(ctx) {
+  ctx.effect(() => {
+    let rail;
+    const items = new Map();
+    const conversationRow = () =>
+      document.querySelector('[data-sidebar-section]:not([data-sidebar-section="pages"]) [data-channel-sidebar-row][data-selected]');
+    let lastRow;
+    const pageRow = (item) =>
+      [...document.querySelectorAll("nav.shell-pages > *")].find((row) => item.rowText.includes((row.textContent || "").trim()));
+    const open = (item) => {
+      if (item.rowText) {
+        (pageRow(item)?.matches("button, a") ? pageRow(item) : pageRow(item)?.querySelector("button, a"))?.click();
+        return;
+      }
+      if (item.activity) {
+        void ctx.navigation.open(activityTarget(item.activity));
+        return;
+      }
+      // Home goes back to the last conversation, or the first channel.
+      const row = (lastRow?.isConnected && lastRow) ||
+        document.querySelector('[data-sidebar-section="channels"] [data-channel-sidebar-row]');
+      row?.querySelector("button, a, [role=button]")?.click();
+    };
+    const build = () => {
+      rail = document.createElement("nav");
+      rail.className = "slack-rail";
+      rail.setAttribute("aria-label", t("왼쪽 바", "Left bar"));
+      for (const item of RAIL_ITEMS) {
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "slack-rail-item";
+        button.title = item.label;
+        button.innerHTML = `<span class="slack-rail-tile"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="${item.icon}"/></svg></span><span class="slack-rail-label"></span>`;
+        button.querySelector(".slack-rail-label").textContent = item.label;
+        button.addEventListener("click", () => open(item));
+        rail.appendChild(button);
+        items.set(item.id, button);
+      }
+      document.body.appendChild(rail);
+    };
+    const activeTab = () =>
+      document.querySelector('[role="tablist"][aria-label="Activity type"] [aria-selected="true"]')?.getAttribute("data-tab-value");
+    const update = () => {
+      const dock = document.querySelector(".shell-side-dock");
+      const header = document.querySelector(".shell-header");
+      if (dock || !header) {
+        rail?.remove();
+        rail = undefined;
+        return;
+      }
+      if (!rail?.isConnected) build();
+      const top = Math.round(header.getBoundingClientRect().bottom);
+      rail.style.top = `${top}px`;
+      document.documentElement.style.setProperty("--slack-rail-top", `${top}px`);
+      // Buzz 1.0.12's pinned rows have no title; give them their name so the
+      // ordering rules (which match by title) apply, and mark the rows the
+      // left bar replaces.
+      for (const row of document.querySelectorAll("nav.shell-pages > *")) {
+        const text = (row.textContent || "").trim();
+        if (!row.hasAttribute("title") && !row.hasAttribute("data-popup-preview") && text) row.setAttribute("title", text);
+        const railed = !!row.querySelector(`img[src*="${DOCK_ICON_MARK}"]`) ||
+          RAIL_ITEMS.some((item) => item.rowText?.includes(text));
+        if (railed !== row.hasAttribute("data-slack-railed")) row.toggleAttribute("data-slack-railed", railed);
+      }
+      const pages = document.querySelector('[data-sidebar-section="pages"] details');
+      if (pages && !pages.open && !openedPages) {
+        openedPages = true;
+        pages.querySelector("summary")?.click();
+      }
+      const row = conversationRow();
+      if (row) lastRow = row;
+      const tab = activeTab();
+      const railedSelected = RAIL_ITEMS.find((item) => item.rowText && pageRow(item)?.matches("[data-selected], :has([data-selected])"));
+      const active = row ? "home" : railedSelected ? railedSelected.id : tab === "dms" ? "dm" : tab ? "activity" : "";
+      for (const [id, button] of items) button.toggleAttribute("data-active", id === active);
+    };
+    let frame = 0;
+    const schedule = () => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        update();
+      });
+    };
+    update();
+    const observer = new MutationObserver(schedule);
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-selected", "aria-selected", "open"] });
+    window.addEventListener("resize", schedule);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", schedule);
+      cancelAnimationFrame(frame);
+      rail?.remove();
+      document.documentElement.style.removeProperty("--slack-rail-top");
+      for (const row of document.querySelectorAll("nav.shell-pages > [data-slack-railed]")) row.removeAttribute("data-slack-railed");
     };
   });
 }
@@ -3088,7 +3929,7 @@ function addChannelTabs(ctx) {
       click(menu);
       let tries = 0;
       const find = () => {
-        const item = [...document.querySelectorAll('[role="menuitem"]')].find((el) => /view canvas/i.test(el.textContent || ""));
+        const item = [...document.querySelectorAll('[role="menuitem"]')].find((el) => /view canvas|캔버스 보기/i.test(el.textContent || ""));
         if (item) return click(item);
         if (++tries < 30) return void setTimeout(find, 30);
         document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
@@ -3774,7 +4615,7 @@ function dmSectionMenu(ctx) {
     const buzzHidden = new Set(buzzHiddenDmIds(scope));
     const hidden = [...new Set([...slackHiddenDms.read(scope), ...buzzHidden])].filter((id) => byId.has(id));
     const startButton = [...section.querySelectorAll("button")].find(
-      (b) => !b.closest("summary") && /new|start|message|메시지/i.test(b.getAttribute("aria-label") || b.title || ""),
+      (b) => !b.closest("summary") && /new|start|message|메시지|새/i.test(b.getAttribute("aria-label") || b.title || ""),
     );
 
     // Unread DMs are bold, as in Slack's menu (no count there).
@@ -4300,10 +5141,17 @@ const DROP_ART = `<svg width="164" height="140" viewBox="0 0 164 140" fill="none
 // repaint. After each switch of conversation, and whenever the window comes
 // back to the front, the list is put on its own layer for a frame and taken
 // off again, which makes the web view draw it afresh.
+// A switch made by clicking or typing in the app itself is left alone: the
+// blank list comes from alerts, and redrawing the whole list right as the new
+// conversation draws made every switch feel a beat late.
 function sidebarRepaint(ctx) {
   let selected = null;
-  let shownList = null;
+  let shownList = [];
   let timers = [];
+  let lastInput = 0;
+  const onInput = () => {
+    lastInput = performance.now();
+  };
   const nudge = () => {
     for (const list of document.querySelectorAll('.shell-navigation [class*="_channelList_"]')) {
       list.style.setProperty("transform", "translateZ(0)");
@@ -4314,31 +5162,64 @@ function sidebarRepaint(ctx) {
     for (const id of timers) clearTimeout(id);
     // The open from an alert lands in steps (focus, route, sidebar), so the
     // list is redrawn after each has had time to settle.
-    timers = [0, 150, 500, 1200].map((ms) => setTimeout(nudge, ms));
+    timers = [0, 150, 500, 1200, 2500].map((ms) => setTimeout(nudge, ms));
   };
   const check = () => {
     const row = document.querySelector("[data-channel-sidebar-row][data-selected] [data-channel-id]");
     const id = row?.getAttribute("data-channel-id") || null;
     // Opening the same conversation again from an alert keeps the selection
     // but mounts a fresh message list, so that counts as a switch too.
-    const scroller = document.querySelector("[data-message-scroller]");
-    if (id !== selected || scroller !== shownList) {
+    // An alert for a reply opens a thread beside the conversation, which
+    // mounts a second message list, so every list shown is compared.
+    const scrollers = [...document.querySelectorAll("[data-message-scroller]")];
+    const same = scrollers.length === shownList.length && scrollers.every((el, i) => el === shownList[i]);
+    if (id !== selected || !same) {
       selected = id;
-      shownList = scroller;
-      schedule();
+      shownList = scrollers;
+      if (performance.now() - lastInput > 1500) schedule();
     }
   };
+  // Many DOM changes arrive per frame while a conversation opens.
+  let frame = 0;
+  const queueCheck = () => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      check();
+    });
+  };
+  // Images in the opened conversation or thread finish loading after the
+  // switch has settled and shift the layout again, which can blank the list
+  // once more, so it is redrawn after they arrive as well.
+  let imageTimer = 0;
+  const onLoad = (event) => {
+    if (event.target?.tagName !== "IMG" || event.target.closest(".shell-navigation")) return;
+    if (performance.now() - lastInput < 3000) return;
+    clearTimeout(imageTimer);
+    imageTimer = setTimeout(() => {
+      nudge();
+      timers.push(setTimeout(nudge, 400));
+    }, 50);
+  };
   ctx.effect(() => {
-    const observer = new MutationObserver(check);
-    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-selected", "data-sidebar-open"], childList: true });
+    const observer = new MutationObserver(queueCheck);
+    observer.observe(document.body, { subtree: true, attributes: true, attributeFilter: ["data-selected", "data-sidebar-open", "data-thread-open"], childList: true });
+    document.addEventListener("pointerdown", onInput, true);
+    document.addEventListener("keydown", onInput, true);
     const onFront = () => schedule();
     window.addEventListener("focus", onFront);
     document.addEventListener("visibilitychange", onFront);
+    document.addEventListener("load", onLoad, true);
     check();
     return () => {
       observer.disconnect();
       window.removeEventListener("focus", onFront);
       document.removeEventListener("visibilitychange", onFront);
+      document.removeEventListener("load", onLoad, true);
+      document.removeEventListener("pointerdown", onInput, true);
+      document.removeEventListener("keydown", onInput, true);
+      cancelAnimationFrame(frame);
+      clearTimeout(imageTimer);
       for (const id of timers) clearTimeout(id);
     };
   });
@@ -5720,18 +6601,31 @@ function slackMentionButton(ctx) {
 }
 
 // ---------------------------------------------------------------------------
+function escapeHtml(text) {
+  return String(text).replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
+}
+
 // @here / @channel at the top of the @ suggestions, as in Slack. Buzz has no
 // broadcast mention; choosing one types "@here " and the channel alerts of
-// people with this plugin pick it up (see BROADCAST_MENTIONS). Mouse only:
-// the arrow keys and Enter still move through Buzz's own rows.
+// people with this plugin pick it up (see BROADCAST_MENTIONS).
 const BROADCAST_SUGGESTIONS = [
   { word: "here", detail: t("이 채널 멤버에게 알림 (Slack Style 사용자)", "Notify this channel (Slack Style users)") },
   { word: "channel", detail: t("이 채널 멤버에게 알림 (Slack Style 사용자)", "Notify this channel (Slack Style users)") },
 ];
 const MEGAPHONE = "M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1zM15 9a3 3 0 0 1 0 6M18 6a7 7 0 0 1 0 12";
 
+// People from this plugin's side of the @ list. Buzz lists the channel's
+// members at once but asks the relay for everyone else, which can take a
+// while ("Searching community…"). People Buzz already knows (members of any
+// of your channels and DMs) are offered right away from its local state.
+// Choosing one pastes the mention the way a copied Buzz mention is pasted,
+// so Buzz binds the name to that person (and checks it against their profile).
+const FAST_MENTIONS = true;
+const FAST_MENTION_LIMIT = 6;
+
 function broadcastSuggestions(ctx) {
-  if (!BROADCAST_MENTIONS || !BROADCAST_SUGGESTIONS.length) return;
+  const people = FAST_MENTIONS && ctx.relay?.snapshot;
+  if (!people && (!BROADCAST_MENTIONS || !BROADCAST_SUGGESTIONS.length)) return;
   // The "@query" right before the cursor in the focused message box. Buzz
   // may wrap a mention being typed in its own element, so the whole text
   // from the start of the box to the cursor is read, not one text node.
@@ -5747,106 +6641,278 @@ function broadcastSuggestions(ctx) {
     const match = /(^|\s)@([^\s@]*)$/.exec(before.toString());
     return match ? { editor, caret, query: match[2] } : undefined;
   };
-  const choose = (word) => {
+  // Select back over "@query" from the cursor, so what is put in replaces it.
+  const selectQuery = () => {
     const at = typedQuery();
-    if (!at) return;
-    // Select back over "@query" from the cursor, then type the word.
+    if (!at) return undefined;
     const sel = window.getSelection();
     for (let i = 0; i < at.query.length + 1; i++) sel.modify("extend", "backward", "character");
+    return at;
+  };
+  const chooseWord = (word) => {
+    if (!selectQuery()) return;
     document.execCommand("insertText", false, `@${word} `);
   };
+  const choosePerson = (person) => {
+    const at = selectQuery();
+    if (!at) return;
+    const text = `@${person.label}`;
+    const html =
+      `<span data-buzz-copy="markdown"><span data-mention="" data-mention-pubkey="${person.pubkey}" data-mention-kind="${person.agent ? "agent" : "human"}"` +
+      ` data-mention-label="${escapeHtml(person.label)}">${escapeHtml(text)}</span> </span>`;
+    let handled = false;
+    try {
+      const data = new DataTransfer();
+      data.setData("text/plain", `${text} `);
+      data.setData("text/html", html);
+      const paste = new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true });
+      at.editor.dispatchEvent(paste);
+      handled = paste.defaultPrevented;
+    } catch {}
+    if (!handled) document.execCommand("insertText", false, `${text} `);
+  };
+
+  // ---- Known people
+  let directory;
+  let directoryAt = 0;
+  let asked = false;
+  const knownPeople = () => {
+    const snap = ctx.relay.snapshot();
+    const session = snap?.status === "ready" ? snap.session : undefined;
+    if (!session) return [];
+    if (directory && performance.now() - directoryAt < 5000) return directory;
+    const viewer = snap.viewer;
+    // How often someone shares a conversation with you: DMs count most.
+    const weight = new Map();
+    for (const channel of session.channels?.list?.().channels ?? []) {
+      const dm = channel.channelType === "dm";
+      for (const key of [...(channel.participants ?? []), ...(Array.isArray(channel.members) ? channel.members : [])]) {
+        if (typeof key !== "string" || !/^[0-9a-f]{64}$/i.test(key) || key === viewer) continue;
+        weight.set(key, (weight.get(key) ?? 0) + (dm ? 10 : 1));
+      }
+    }
+    const profiles = session.profiles?.snapshot?.();
+    const missing = [];
+    directory = [];
+    for (const [key, score] of weight) {
+      const profile = profiles?.get?.(key);
+      const agent = !!(profile?.isAgent || profile?.bot || profile?.agent);
+      const label = (profile?.displayName || profile?.name || "").trim();
+      if (!label) {
+        missing.push(key);
+        continue;
+      }
+      const other = profile?.name && profile.name !== label ? profile.name : "";
+      directory.push({ pubkey: key.toLowerCase(), label, other, agent, score, search: `${label} ${other}`.toLowerCase() });
+    }
+    directory.sort((a, b) => b.score - a.score || a.label.localeCompare(b.label, LANG));
+    directoryAt = performance.now();
+    // Names not loaded yet are asked for once; they are offered next time.
+    if (missing.length && !asked && typeof session.profiles?.ensure === "function") {
+      asked = true;
+      Promise.resolve(session.profiles.ensure(missing.slice(0, 500)))
+        .catch(() => {})
+        .then(() => (directory = undefined));
+    }
+    return directory;
+  };
+  const peopleFor = (query, shown) => {
+    if (!people || !query) return [];
+    const q = query.toLowerCase();
+    // As in Slack, the query matches the start of a name or of a word in it.
+    const found = [];
+    for (const person of knownPeople()) {
+      if (shown.has(person.label.toLowerCase())) continue;
+      if (person.search.split(/[\s._-]+/).some((w) => w.startsWith(q))) found.push(person);
+      if (found.length >= FAST_MENTION_LIMIT) break;
+    }
+    return found;
+  };
+  const wordsFor = (query) =>
+    BROADCAST_MENTIONS ? BROADCAST_SUGGESTIONS.filter((b) => b.word.startsWith(query.toLowerCase())) : [];
+
+  // ---- Buzz's look: the classes of its list and rows and each person's
+  // picture, taken from the list Buzz showed last, so our rows match it.
+  const look = { list: "", row: "", label: "" };
+  const pictures = new Map();
+  const remember = (list, rows) => {
+    look.list = list.className;
+    const plain = rows.find((row) => row.getAttribute("aria-selected") !== "true") || rows[0];
+    look.row = plain.className;
+    look.label = plain.querySelector("[data-completion-label]")?.className || "";
+    for (const row of rows) {
+      const name = (row.querySelector("[data-completion-label] b, [data-completion-label] span")?.textContent || "").trim().toLowerCase();
+      const picture = row.querySelector(':scope > [aria-hidden="true"]:first-child');
+      if (!name || !picture?.querySelector("img")) continue;
+      pictures.delete(name);
+      pictures.set(name, picture.cloneNode(true));
+      if (pictures.size > 300) pictures.delete(pictures.keys().next().value);
+    }
+  };
+  // ---- Rows
+  const BOT_SVG_SMALL = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${BOT_ICON}"/></svg>`;
   const svg = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${MEGAPHONE}"/></svg>`;
-  // When no person matches (e.g. "@he"), Buzz removes its list altogether,
-  // so the rows go in a small list of our own above the cursor instead.
-  let own;
-  const closeOwn = () => {
-    own?.remove();
-    own = undefined;
-  };
-  const showOwn = (at, want) => {
-    if (!own) {
-      own = document.createElement("div");
-      own.className = "slack-broadcast-popup";
-      own.setAttribute("role", "listbox");
-      document.body.appendChild(own);
-    }
-    const key = want.map((b) => b.word).join(",");
-    if (own.dataset.key !== key) {
-      own.dataset.key = key;
-      own.innerHTML = "";
-      own.append(...want.map((b, i) => makeRow(b, i === 0)));
-    }
-    const rect = at.caret.getBoundingClientRect().width || at.caret.getBoundingClientRect().height
-      ? at.caret.getBoundingClientRect()
-      : at.editor.getBoundingClientRect();
-    const height = own.offsetHeight || 80;
-    own.style.left = `${Math.max(8, rect.left - 12)}px`;
-    own.style.top = `${Math.max(8, rect.top - height - 8)}px`;
-  };
-  const makeRow = (b, active) => {
+  const itemsFor = (query, shown) => [
+    ...wordsFor(query).map((b) => ({ key: `w:${b.word}`, word: b })),
+    ...peopleFor(query, shown).map((p) => ({ key: `p:${p.pubkey}`, person: p })),
+  ];
+  const makeRow = (item, active) => {
     const row = document.createElement("div");
     row.setAttribute("role", "option");
     row.setAttribute("aria-selected", active ? "true" : "false");
-    row.dataset.slackBroadcast = b.word;
-    row.innerHTML =
-      `<span aria-hidden="true" class="slack-broadcast-icon">${svg}</span>` +
-      `<span data-completion-label><span><b>@${b.word}</b></span><small>${b.detail}</small></span>`;
+    row.dataset.slackBroadcast = item.key;
+    if (item.word) {
+      row.innerHTML =
+        `<span aria-hidden="true" class="slack-broadcast-icon">${svg}</span>` +
+        `<span data-completion-label><span><b>@${item.word.word}</b></span><small>${item.word.detail}</small></span>`;
+    } else {
+      const p = item.person;
+      row.dataset.slackPerson = "";
+      row.innerHTML =
+        `<span aria-hidden="true" class="slack-broadcast-icon slack-person-initial">${escapeHtml([...p.label][0] || "?")}</span>` +
+        `<span data-completion-label><span><b>${escapeHtml(p.label)}</b>${p.agent ? ` <span class="slack-person-agent">${BOT_SVG_SMALL}</span>` : ""}</span>${p.other ? `<small>${escapeHtml(p.other)}</small>` : ""}</span>`;
+    }
+    const picture = item.person && pictures.get(item.person.label.toLowerCase());
+    if (picture) row.firstElementChild.replaceWith(picture.cloneNode(true));
+    if (look.row) row.className = look.row;
+    const rowLabel = look.label && row.querySelector("[data-completion-label]");
+    if (rowLabel) rowLabel.className = look.label;
     row.addEventListener("pointerdown", (event) => event.preventDefault());
     row.addEventListener("mousedown", (event) => event.preventDefault());
     row.addEventListener("click", (event) => {
       event.preventDefault();
       event.stopPropagation();
-      choose(b.word);
-      closeOwn();
+      choose(item);
     });
+    row.slackItem = item;
     return row;
   };
-  // Enter or Tab picks the highlighted row of our own list (Buzz has none).
+  const choose = (item) => {
+    closeOwn();
+    if (item.word) chooseWord(item.word.word);
+    else choosePerson(item.person);
+  };
+
+  // When Buzz has no rows to show (no match yet, or still searching the
+  // community), the rows go in a small list of our own above the cursor.
+  let own;
+  let hiddenBuzz;
+  const closeOwn = () => {
+    own?.remove();
+    own = undefined;
+    if (hiddenBuzz) hiddenBuzz.style.visibility = "";
+    hiddenBuzz = undefined;
+  };
+  // Buzz's "Searching community…" box sits where our list goes; it is hidden
+  // while ours is shown.
+  const buzzSearchBox = () => {
+    for (const box of document.querySelectorAll("[data-mention]")) {
+      if (!box.querySelector('[role="option"]:not([data-slack-broadcast])')) return box;
+    }
+    return undefined;
+  };
+  const showOwn = (at, items) => {
+    if (!own) {
+      own = document.createElement("div");
+      own.className = "slack-broadcast-popup";
+      const inner = document.createElement("div");
+      inner.setAttribute("role", "listbox");
+      own.appendChild(inner);
+      document.body.appendChild(own);
+    }
+    const key = items.map((i) => i.key).join(",");
+    if (own.dataset.key !== key) {
+      own.dataset.key = key;
+      const inner = own.firstElementChild;
+      inner.className = look.list;
+      inner.replaceChildren(...items.map((item, i) => makeRow(item, i === 0)));
+    }
+    const box = buzzSearchBox();
+    if (box !== hiddenBuzz) {
+      if (hiddenBuzz) hiddenBuzz.style.visibility = "";
+      hiddenBuzz = box;
+      if (box) box.style.visibility = "hidden";
+    }
+    // Where Buzz puts its own list: above the message box, from its left edge.
+    const rect = (at.editor.closest("[data-composer-surface]") || at.editor).getBoundingClientRect();
+    const height = own.offsetHeight || 80;
+    own.style.left = `${Math.max(8, rect.left)}px`;
+    own.style.width = `${Math.min(380, Math.max(300, rect.width))}px`;
+    own.style.top = `${Math.max(8, rect.top - height - 8)}px`;
+  };
+  // Arrow keys move through our own list; Enter or Tab picks the row.
   const onKey = (event) => {
-    if (!own || !["Enter", "Tab", "Escape"].includes(event.key) || event.isComposing) return;
+    if (!own || event.isComposing) return;
+    const rows = [...own.querySelectorAll('[role="option"]')];
+    const current = rows.findIndex((row) => row.getAttribute("aria-selected") === "true");
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      const next = (current + (event.key === "ArrowDown" ? 1 : rows.length - 1)) % rows.length;
+      rows.forEach((row, i) => row.setAttribute("aria-selected", i === next ? "true" : "false"));
+      return;
+    }
+    if (!["Enter", "Tab", "Escape"].includes(event.key)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (event.key !== "Escape") {
-      const word = own.querySelector('[aria-selected="true"]')?.dataset.slackBroadcast;
-      if (word) choose(word);
-    }
-    closeOwn();
+    const item = event.key !== "Escape" ? rows[Math.max(0, current)]?.slackItem : undefined;
+    if (item) choose(item);
+    else closeOwn();
   };
+
   const sync = () => {
     const list = document.querySelector('[data-mention] [role="listbox"]');
+    const buzzRows = list ? [...list.querySelectorAll('[role="option"]:not([data-slack-broadcast])')] : [];
     const typed = typedQuery();
-    const typedWant = typed
-      ? BROADCAST_SUGGESTIONS.filter((b) => b.word.startsWith(typed.query.toLowerCase()))
-      : [];
-    if (!list && typed && typed.query && typedWant.length) showOwn(typed, typedWant);
+    if (!typed) {
+      closeOwn();
+      document.querySelectorAll("[data-slack-broadcast]").forEach((el) => el.remove());
+      return;
+    }
+    if (buzzRows.length) remember(list, buzzRows);
+    const shown = new Set(buzzRows.map((row) => (row.querySelector("[data-completion-label] b, [data-completion-label] span")?.textContent || "").trim().toLowerCase()));
+    const items = itemsFor(typed.query, shown);
+    // Our own list stands in until Buzz has rows of its own.
+    if (!buzzRows.length && items.length && (typed.query || own)) showOwn(typed, items);
     else closeOwn();
-    const at = list && typed;
-    const want = at ? BROADCAST_SUGGESTIONS.filter((b) => b.word.startsWith(at.query.toLowerCase())) : [];
+    // Next to Buzz's rows: @here/@channel at the top, people at the bottom.
+    const inList = buzzRows.length ? items : [];
     const current = list ? [...list.querySelectorAll(":scope > [data-slack-broadcast]")] : [];
-    const key = want.map((b) => b.word).join(",");
+    const key = inList.map((i) => i.key).join(",");
     if (current.map((el) => el.dataset.slackBroadcast).join(",") === key) return;
     current.forEach((el) => el.remove());
-    if (!list || !want.length) return;
-    const model = list.querySelector('[role="option"]:not([data-slack-broadcast])');
+    if (!list || !inList.length) return;
+    const model = buzzRows[0];
     const label = model?.querySelector("[data-completion-label]");
-    const rows = want.map((b) => {
-      const row = makeRow(b, false);
+    const rows = inList.map((item) => {
+      const row = makeRow(item, false);
       if (model) row.className = model.className;
       const rowLabel = row.querySelector("[data-completion-label]");
       if (label && rowLabel) rowLabel.className = label.className;
       return row;
     });
-    list.prepend(...rows);
+    list.prepend(...rows.filter((row) => row.slackItem.word));
+    list.append(...rows.filter((row) => row.slackItem.person));
+  };
+  // Typing changes the DOM many times a frame; one check a frame is enough.
+  let frame = 0;
+  const schedule = () => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      sync();
+    });
   };
   ctx.effect(() => {
-    const observer = new MutationObserver(sync);
+    const observer = new MutationObserver(schedule);
     observer.observe(document.body, { childList: true, subtree: true });
-    document.addEventListener("selectionchange", sync);
+    document.addEventListener("selectionchange", schedule);
     document.addEventListener("keydown", onKey, true);
     sync();
     return () => {
       observer.disconnect();
-      document.removeEventListener("selectionchange", sync);
+      cancelAnimationFrame(frame);
+      document.removeEventListener("selectionchange", schedule);
       document.removeEventListener("keydown", onKey, true);
       closeOwn();
       document.querySelectorAll("[data-slack-broadcast]").forEach((el) => el.remove());
@@ -6203,6 +7269,8 @@ ${ROW} [data-thread-summary] { margin-top: 6px !important; }
   });
 }
 
+
+
 export function apply(ctx) {
   recipientListPlacement(ctx);
   applyRecommendedOnce();
@@ -6236,6 +7304,7 @@ export function apply(ctx) {
   reactionPills(ctx);
   addFormatBars(ctx);
   addDockNewButton(ctx);
+  addLeftRail(ctx);
   addChannelTabs(ctx);
   registerActivityShortcuts(ctx);
   registerHuddlesPage(ctx);
@@ -6253,3 +7322,4 @@ export function apply(ctx) {
     };
   });
 }
+
