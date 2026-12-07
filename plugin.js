@@ -2277,7 +2277,7 @@ ${SIDEBAR} [data-channel-priority] {
   box-shadow: none !important;
 }
 /* A DM with unread messages shows their number in a red pill, as in Slack,
-   instead of Buzz's dot. Buzz keeps the number only in a hidden label;
+   instead of Buzz's dots. Buzz keeps the number only in a hidden label;
    dmUnreadCounts copies it into data-slack-count. */
 ${SIDEBAR} [data-channel-unread][data-slack-count] {
   position: static !important;
@@ -2290,7 +2290,7 @@ ${SIDEBAR} [data-channel-unread][data-slack-count] {
   font-size: 12px; font-weight: 700; line-height: 1;
 }
 ${SIDEBAR} [data-channel-unread][data-slack-count]::after { content: attr(data-slack-count); }
-${SIDEBAR} [data-channel-sidebar-row]:has([data-slack-count]) [data-channel-priority] { display: none !important; }
+${SIDEBAR} [data-channel-sidebar-row]:has([data-slack-count]) :is([data-channel-priority], [data-channel-needs-you]) { display: none !important; }
 
 /* Presence on sidebar pictures, as in Slack's DM list: a small dot at the
    bottom-right corner ringed in the sidebar color; green when active, a
@@ -4919,6 +4919,49 @@ const selfDmStore = {
   },
 };
 
+// Buzz opens a microphone to join a huddle and gives up when the computer
+// has none, so someone without one can't even listen or watch a shared
+// screen. When no microphone exists, the huddle gets a silent one instead:
+// they join, hear and see everything, and send nothing. Only the huddle's
+// request (mono, 48 kHz) is answered this way; a denied permission and
+// other recordings still fail as before.
+const HUDDLE_WITHOUT_MIC = true;
+
+function huddleWithoutMic(ctx) {
+  const devices = navigator.mediaDevices;
+  if (!HUDDLE_WITHOUT_MIC || !devices?.getUserMedia) return;
+  const original = devices.getUserMedia;
+  const huddleAsk = (c) => !c?.video && c?.audio?.sampleRate === 48000 && c.audio.channelCount === 1;
+  const silent = () => {
+    const audio = new AudioContext({ sampleRate: 48000 });
+    const quiet = audio.createConstantSource();
+    quiet.offset.value = 0;
+    const out = audio.createMediaStreamDestination();
+    quiet.connect(out);
+    quiet.start();
+    for (const track of out.stream.getTracks()) {
+      const stop = track.stop.bind(track);
+      track.stop = () => {
+        stop();
+        audio.close().catch(() => {});
+      };
+    }
+    return out.stream;
+  };
+  const patched = function (constraints) {
+    return original.call(this, constraints).catch((error) => {
+      if (error?.name !== "NotFoundError" || !huddleAsk(constraints)) throw error;
+      return silent();
+    });
+  };
+  ctx.effect(() => {
+    devices.getUserMedia = patched;
+    return () => {
+      if (devices.getUserMedia === patched) devices.getUserMedia = original;
+    };
+  });
+}
+
 function selfDmRow(ctx) {
   const relay = ctx.relay;
   if (!SELF_DM || !relay?.snapshot) return;
@@ -5138,7 +5181,8 @@ function hiddenDmRows(ctx) {
 // the number in the row's hidden label ("3 observed unread messages…").
 // Muted DMs and ones marked unread by hand (no number) keep Buzz's look.
 function dmUnreadCounts(ctx) {
-  const COUNT = /^(\d+) observed unread messages/;
+  // "3 observed unread messages", or "3 unread" once the DM needs you.
+  const COUNT = /^(\d+) (?:observed )?unread/;
   const sync = () => {
     for (const mark of document.querySelectorAll("[data-channel-sidebar-row] [data-channel-unread]")) {
       const row = mark.closest("[data-channel-sidebar-row]");
@@ -8063,6 +8107,7 @@ export function apply(ctx) {
   groupDmMentionGate(ctx);
   hiddenDmRows(ctx);
   selfDmRow(ctx);
+  huddleWithoutMic(ctx);
   unreadsInPlace(ctx);
   draftMarks(ctx);
   dmUnreadCounts(ctx);
