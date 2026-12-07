@@ -5518,6 +5518,41 @@ function screenShare(ctx) {
   });
 }
 
+// When a huddle ends, Buzz's connection can learn that the room was closed
+// ("Channel is archived") before it notices you left, and then shows
+// "Couldn't connect to Huddle" although nothing went wrong. That notice is
+// closed for you when it comes within a few seconds of being in a call.
+const QUIET_HUDDLE_END = true;
+const QUIET_HUDDLE_END_MS = 15000;
+
+function quietHuddleEnd(ctx) {
+  if (!QUIET_HUDDLE_END) return;
+  const ENDED = /channel is archived|huddle has ended|보관된 채널/i;
+  ctx.effect(() => {
+    let inCall = 0;
+    let queued = false;
+    const run = () => {
+      queued = false;
+      if (document.querySelector("[data-huddle-leave]")) inCall = Date.now();
+      if (Date.now() - inCall > QUIET_HUDDLE_END_MS) return;
+      for (const dismiss of document.querySelectorAll('button[aria-label="Dismiss Huddle error"]')) {
+        // The close button sits a level or two inside the notice.
+        let notice = dismiss.parentElement;
+        for (let up = 0; notice && up < 4 && !ENDED.test(notice.textContent || ""); up++) notice = notice.parentElement;
+        if (notice && ENDED.test(notice.textContent || "")) dismiss.click();
+      }
+    };
+    const observer = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(run);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    run();
+    return () => observer.disconnect();
+  });
+}
+
 function selfDmRow(ctx) {
   const relay = ctx.relay;
   if (!SELF_DM || !relay?.snapshot) return;
@@ -8665,6 +8700,7 @@ export function apply(ctx) {
   selfDmRow(ctx);
   huddleWithoutMic(ctx);
   screenShare(ctx);
+  quietHuddleEnd(ctx);
   unreadsInPlace(ctx);
   draftMarks(ctx);
   dmUnreadCounts(ctx);
