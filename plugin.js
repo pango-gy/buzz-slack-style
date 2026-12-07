@@ -2132,6 +2132,7 @@ ${Object.entries(FILE_KIND_COLORS).map(([kind, color]) => `.slack-pending-kind[d
 }
 .slack-screen-viewer-bar button { color: #fff !important; }
 .slack-screen-bar button { color: #fff !important; }
+.slack-screen-note { max-width: min(560px, calc(100vw - 40px)); font-weight: 500; line-height: 1.45; padding: 10px 14px; }
 .slack-screen-card {
   display: flex; align-items: center; gap: 10px; max-width: 420px;
   margin-top: 4px; padding: 10px 12px;
@@ -5258,16 +5259,33 @@ function screenShare(ctx) {
     ended.add(share.token);
     changed();
   };
+  // window.alert can show nothing inside Buzz, so notes appear as a small
+  // dark box at the bottom for a few seconds.
+  const note = (text) => {
+    document.querySelector(".slack-screen-note")?.remove();
+    const box = document.createElement("div");
+    box.className = "slack-screen-bar slack-screen-note";
+    box.setAttribute("role", "status");
+    box.textContent = text;
+    document.body.append(box);
+    setTimeout(() => box.remove(), 6000);
+  };
+  // The conversation in view. Buzz's conversationFocus service is a preview
+  // that not every version has; the selected sidebar row stands in.
+  const openChannel = () =>
+    ctx.reflect?.get?.("conversationFocus")?.snapshot?.()?.channelId ||
+    document.querySelector("[data-channel-sidebar-row][data-selected] [data-channel-id]")?.getAttribute("data-channel-id") ||
+    "";
   const startShare = async () => {
     if (sharing) return stopShare();
-    const focus = ctx.reflect?.get?.("conversationFocus")?.snapshot?.();
+    const focus = { channelId: openChannel() };
     const current = session();
-    if (!focus?.channelId || !current?.messages) {
-      window.alert(t("화면을 공유할 채널이나 대화를 먼저 여세요.", "Open the channel or chat to share your screen in first."));
+    if (!focus.channelId || !current?.messages) {
+      note(t("화면을 공유할 채널이나 대화를 먼저 여세요.", "Open the channel or chat to share your screen in first."));
       return;
     }
     if (!navigator.mediaDevices?.getDisplayMedia) {
-      window.alert(t("이 컴퓨터의 Buzz에서는 화면을 캡처할 수 없습니다.", "Buzz can't capture the screen on this computer."));
+      note(t("이 컴퓨터의 Buzz에서는 화면을 캡처할 수 없습니다.", "Buzz can't capture the screen on this computer."));
       return;
     }
     let stream;
@@ -5277,8 +5295,14 @@ function screenShare(ctx) {
         audio: false,
       });
     } catch (error) {
-      if (error?.name !== "NotAllowedError" && error?.name !== "AbortError")
-        window.alert(t(`화면을 캡처하지 못했습니다. (${error?.name || error})`, `Couldn't capture the screen. (${error?.name || error})`));
+      // On a Mac a refusal also comes from Screen Recording being off for Buzz.
+      if (error?.name === "NotAllowedError")
+        note(t(
+          "화면을 캡처하지 못했습니다. 취소한 게 아니라면 시스템 설정 → 개인정보 보호 및 보안 → 화면 및 시스템 오디오 기록에서 Buzz를 켜고 Buzz를 다시 실행해 주세요.",
+          "Couldn't capture the screen. If you didn't cancel, turn on Buzz in System Settings → Privacy & Security → Screen & System Audio Recording, then restart Buzz.",
+        ));
+      else if (error?.name !== "AbortError")
+        note(t(`화면을 캡처하지 못했습니다. (${error?.name || error})`, `Couldn't capture the screen. (${error?.name || error})`));
       return;
     }
     // A screen is mostly text: keep it sharp and let motion drop frames.
@@ -5303,7 +5327,7 @@ function screenShare(ctx) {
         `${t("🖥️ 화면을 공유하고 있습니다. 보려면 Slack Style 플러그인이 필요합니다.", "🖥️ Sharing my screen. Watching needs the Slack Style plugin.")}\nhttps://${SCREEN_HOST}/v1/${focus.channelId}/${token}`,
       );
     } catch (error) {
-      window.alert(t("공유 메시지를 보내지 못했습니다.", "Couldn't post the share message."));
+      note(t("공유 메시지를 보내지 못했습니다.", "Couldn't post the share message."));
       stopShare();
     }
   };
