@@ -859,8 +859,9 @@ ${ACTIVITY_ROWS.map((row) => {
   const activity = `body:has(${showing}) nav.shell-pages > :is(${ACTIVITY_ROW})`;
   return `${mine} { background: ${c.selected} !important; color: ${c.selectedText} !important; --text-row: ${c.selectedText}; --text-navigation: ${c.selectedText}; }
 ${mine} .shell-page-icon img { filter: brightness(0.3); }
-${activity} { background: transparent !important; color: ${c.text} !important; --text-row-selected: ${c.text}; --text-navigation-selected: ${c.text}; --surface-navigation-selected: transparent; --affordance-navigation-selected: transparent; --interaction-selected: transparent; }
-${activity}:hover { background: ${c.hover} !important; }`;
+${activity}, ${activity} :not(img, svg, svg *, [class*="adge"], [class*="adge"] *, [data-channel-needs-you], [data-channel-needs-you] *) { background: transparent !important; color: ${c.text} !important; --text-row-selected: ${c.text}; --text-navigation-selected: ${c.text}; --surface-sidebar-selected: transparent; --surface-navigation-selected: transparent; --affordance-navigation-selected: transparent; --interaction-selected: transparent; }
+${activity}:hover { background: ${c.hover} !important; }
+${activity} .shell-page-icon img { filter: none !important; }`;
 }).join("\n")}
 /* A selected pinned row is light lilac, so its light icon is darkened to
    stay visible (page icons are fixed images, not text-colored). */
@@ -2129,7 +2130,7 @@ ${Object.entries(FILE_KIND_COLORS).map(([kind, color]) => `.slack-pending-kind[d
 
 /* Screen sharing (screenShare): the share's card, the sharer's bar, the
    viewer's window and the huddle bar's button. */
-[data-message-id][data-slack-screen-signal] { display: none !important; }
+[data-slack-screen-signal] { display: none !important; }
 /* The share's message: its link and the hidden replies' count give way to the card. */
 [data-message-id]:has(.slack-screen-card) :is([data-thread-summary], a[href*="screen-share.invalid"]) { display: none !important; }
 [data-message-id]:has(.slack-screen-card) :is(span, svg):has(+ a[href*="screen-share.invalid"]) { display: none !important; }
@@ -5142,6 +5143,8 @@ const isScreenLink = (url) => {
 const SCREEN_ICON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>';
 
 function screenShare(ctx) {
+  // Signal messages seen arriving, by id (their text is not in the inbox).
+  const signalIds = new Set();
   const conversation = ctx.conversation;
   if (!SCREEN_SHARE || typeof conversation?.registerLinkPreview !== "function" || typeof RTCPeerConnection !== "function") return;
   const React = ctx.react;
@@ -5549,6 +5552,7 @@ function screenShare(ctx) {
       for (const message of messages) {
         const text = message.previewContent || "";
         if (!text.startsWith(SCREEN_SIGNAL)) continue;
+        if (message.messageId) signalIds.add(message.messageId);
         const [type, token, nonce, rootId, payload] = text.slice(SCREEN_SIGNAL.length).trim().split(/\s+/);
         if (type === "offer" && sharing?.token === token && message.authorId !== current?.viewer) answer(message, nonce, rootId, payload);
         else if (type === "leave" && sharing?.token === token) {
@@ -5581,6 +5585,30 @@ function screenShare(ctx) {
       stopShare();
       [...viewing.values()].forEach((view) => view.close());
     };
+  });
+
+  // Signals are thread replies, so Buzz counts them as unread replies in a
+  // thread you follow: they lit the Dock dot and filled Activity with no
+  // way to read them. Each one is marked read as soon as Buzz lists it.
+  ctx.effect(() => {
+    const tried = new Set();
+    const stop = watchAttention(ctx.relay, (session) => {
+      const read = session?.unread?.markMessageRead;
+      if (typeof read !== "function") return;
+      for (const item of session.unread.inbox?.()?.items ?? []) {
+        if (!item?.channelId || !(item.unreadCount > 0) || item.manual) continue;
+        const ids = (item.messages ?? []).map((m) => m?.id).filter((id) => signalIds.has(id));
+        if (typeof item.preview === "string" && item.preview.includes(SCREEN_SIGNAL)) ids.push(item.previewMessageId || item.messageId);
+        for (const id of ids) {
+          if (!id || tried.has(id)) continue;
+          tried.add(id);
+          Promise.resolve()
+            .then(() => read.call(session.unread, item.channelId, id))
+            .catch(() => tried.delete(id));
+        }
+      }
+    });
+    return stop;
   });
 
   // The share's message: a card with "화면 보기" in place of its link.
@@ -5732,6 +5760,10 @@ function screenShare(ctx) {
   // Signal replies stay out of sight: rows that hold one are hidden.
   const hideSignals = () => {
     let over = false;
+    // Activity lists them too, each as a row that opens it.
+    for (const row of document.querySelectorAll('[aria-label^="Open "]:not([data-message-id], [data-slack-screen-signal])')) {
+      if (row.textContent.includes(SCREEN_SIGNAL)) row.setAttribute("data-slack-screen-signal", "");
+    }
     for (const row of document.querySelectorAll("[data-message-id]:not([data-slack-screen-signal])")) {
       const text = row.textContent;
       if (!text.includes(SCREEN_SIGNAL)) continue;
