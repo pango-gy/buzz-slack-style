@@ -771,6 +771,18 @@ ${SIDEBAR}, ${SIDEBAR} * {
   border-radius: ${AVATAR_RADIUS}px !important;
   corner-shape: round !important;
 }
+/* "나" after your own name on the DM-with-yourself row, quieter, as in Slack. */
+.slack-self-tag { color: ${c.textMuted}; font-weight: 400; }
+[data-selected] .slack-self-tag { color: inherit; opacity: 0.7; }
+/* The DM-with-yourself row is a copy, so Buzz's own selected and hover
+   states (set on its real rows) do not reach it; they are stated here. */
+.slack-self-row :is(.navigation-item-label, .navigation-item-label *) { color: ${c.text} !important; }
+.slack-self-row:hover :is(.navigation-item-label, .navigation-item-label *) { color: ${c.textStrong} !important; }
+.slack-self-row:not([data-selected]):hover [data-variant="row"] { background: ${c.hover} !important; }
+.slack-self-row[data-selected] [data-variant="row"] { background: ${c.selected} !important; }
+.slack-self-row[data-selected] :is(.navigation-item-label, .navigation-item-label *),
+.slack-self-row[data-selected]:hover :is(.navigation-item-label, .navigation-item-label *) { color: ${c.selectedText} !important; }
+.slack-self-row[data-selected] .slack-self-tag { color: ${c.selectedText} !important; opacity: 0.7; }
 /* Direct-message rows in the sidebar ([data-dm-identity] wraps the picture). */
 ${SIDEBAR} [data-dm-identity] {
   width: ${DM_AVATAR}px !important;
@@ -1119,6 +1131,14 @@ span:has(> [data-day]) > :not([data-day]) { display: none !important; }
 }
 [data-new-messages-boundary]::before { background: ${NEW_LINE_COLOR} !important; }
 [data-new-messages-boundary]::after { display: none !important; }
+
+/* Message text wraps only where the line is full, as in Slack. Buzz asks
+   for "pretty" wrapping, which in WebKit can break a line early to even
+   out the lines (a two-line message wrapping after its first few words). */
+[data-highlight-surface] :is(p, li),
+[class*="_plainText_"] {
+  text-wrap-style: auto !important;
+}
 
 /* Code in messages. Block: Slack's full-width light gray box with a thin
    border and small corners (Buzz: a narrow box with large corners). */
@@ -2220,6 +2240,30 @@ ${Object.entries(FILE_KIND_COLORS).map(([kind, color]) => `.slack-pending-kind[d
 }
 [data-mention-kind][data-mention-self]:hover { background: ${MENTION_CHIP.selfHover} !important; }
 :root[data-color-mode="dark"] [data-mention-kind]:not([data-mention-self]) { color: ${MENTION_CHIP.textDark} !important; }
+/* The same chip for a person or agent while it is being written in the
+   message box: Slack shows "@name" in blue on light blue, with no picture.
+   @here/@channel are another kind and keep Buzz's look; so does a grey
+   chip for someone who won't be notified. */
+[data-composer-surface] .inline-chip:is([data-kind="person"], [data-kind="agent"]):not([data-muted]) {
+  border-radius: 3px !important;
+  padding-inline: 2px !important;
+  background: ${MENTION_CHIP.bg} !important;
+  color: ${MENTION_CHIP.text} !important;
+}
+:root[data-color-mode="dark"] [data-composer-surface] .inline-chip:is([data-kind="person"], [data-kind="agent"]):not([data-muted]) {
+  color: ${MENTION_CHIP.textDark} !important;
+}
+[data-composer-surface] .inline-chip:is([data-kind="person"], [data-kind="agent"]):not([data-muted]) .inline-chip-avatar { display: none !important; }
+[data-composer-surface] .inline-chip:is([data-kind="person"], [data-kind="agent"]):not([data-muted]) .inline-chip-label > .sr-only {
+  position: static !important;
+  width: auto !important;
+  height: auto !important;
+  margin: 0 !important;
+  overflow: visible !important;
+  clip: auto !important;
+  clip-path: none !important;
+  white-space: normal !important;
+}
 
 /* Mention and DM marker on a sidebar row: Buzz draws a black dot; Slack
    marks these in red. */
@@ -2406,6 +2450,17 @@ const TRANSLATIONS = LANG === "en" ? {} : {
   Unread: t("읽지 않음", "Unread"),
   Solo: t("개인", "Solo"),
   Starred: t("즐겨찾기", "Starred"),
+  // Channel Canvas panel.
+  Canvas: "캔버스",
+  View: "보기",
+  Edit: "편집",
+  History: "기록",
+  "Shared Markdown for this channel. Saves and restores check the loaded revision on supporting relays.": "이 채널에서 함께 쓰는 마크다운 문서입니다. 지원하는 릴레이에서는 저장하거나 복원할 때 불러온 버전인지 확인합니다.",
+  "Save Canvas": "캔버스 저장",
+  "This Canvas is empty.": "캔버스가 비어 있습니다.",
+  "Refresh history": "기록 새로고침",
+  "No more revisions.": "더 이전 버전이 없습니다.",
+  "No saved revisions.": "저장된 버전이 없습니다.",
   Favorites: t("즐겨찾기", "Favorites"),
   "Personal space": t("개인 공간", "Personal space"),
   "Join a community": t("커뮤니티 참여", "Join a community"),
@@ -3467,6 +3522,278 @@ ${on} ${SIDEBAR} [data-sidebar-card] {
 `;
 }
 
+// Slack's top of the channel list: the community name with a ⌄ (opens
+// Buzz's community switcher), a gear (Buzz Settings) and a pencil (New DM)
+// on the right, and a "대화 찾기..." box under them that narrows the
+// sidebar to the conversations whose names match. Enter opens the first
+// match, Escape clears it. Rows in a folded section are not searched.
+const SIDEBAR_HEADER = true;
+const SWITCHER = '[aria-label^="Community switcher: "]';
+const HEADER_ICONS = {
+  chevron: "M6 9l6 6 6-6",
+  gear: "M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z",
+  compose: "M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4z",
+  find: "M3 6h8M3 12h5M3 18h8M16.5 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM21 21l-2-2",
+};
+const headerSvg = (d, size = 18) =>
+  `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+
+// Presses a Buzz button the way a mouse does, so menus that open on
+// pointerdown open too.
+function pressButton(target) {
+  const options = { bubbles: true, cancelable: true, button: 0, detail: 1 };
+  target.dispatchEvent(new PointerEvent("pointerdown", { ...options, pointerType: "mouse" }));
+  target.dispatchEvent(new MouseEvent("mousedown", options));
+  target.dispatchEvent(new PointerEvent("pointerup", { ...options, pointerType: "mouse" }));
+  target.dispatchEvent(new MouseEvent("mouseup", options));
+  target.dispatchEvent(new MouseEvent("click", options));
+}
+
+function communityLabel() {
+  const label = document.querySelector(SWITCHER)?.getAttribute("aria-label") || "";
+  const name = label.replace(/^Community switcher: /, "").replace(/, unread in other communities$/, "");
+  // A community without a name is shown by its address (buzz.example.com).
+  // Show only the domain's own name ("example"): no subdomains in front and
+  // no ending such as .com or .co.kr.
+  if (/^[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(name)) {
+    const parts = name.split(".");
+    parts.pop();
+    if (parts.length > 1 && /^(co|or|ac|go|ne|re|com|net|org|gov|edu)$/i.test(parts[parts.length - 1]) && name.split(".").pop().length === 2)
+      parts.pop();
+    if (parts.length) return parts[parts.length - 1];
+  }
+  return name;
+}
+
+function sidebarHeaderCss() {
+  return `
+.slack-sidebar-header {
+  flex: none;
+  /* Above anything Buzz floats over the top of the sidebar. */
+  position: relative;
+  z-index: 20;
+  padding: 10px 12px 6px 16px;
+  color: var(--ss-textStrong);
+}
+.slack-sidebar-header-top {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+}
+.slack-sidebar-header button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 6px;
+}
+.slack-sidebar-header button:hover { background: var(--ss-hover); }
+.slack-sidebar-header-name {
+  min-width: 0;
+  gap: 4px;
+  padding: 3px 6px;
+  margin-left: -6px;
+  font-size: 18px;
+  font-weight: 700;
+}
+.slack-sidebar-header-name span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* Tall enough for g, p and y: overflow: hidden (for the …) clips any
+     part of a letter outside the line box. */
+  line-height: 26px;
+}
+/* The ⌄ sits on the middle of the letters (x-height), not of the line box,
+   which has room for descenders below. */
+.slack-sidebar-header-name svg { flex: none; display: block; opacity: 0.85; transform: translateY(1px); }
+.slack-sidebar-header-spacer { flex: 1; }
+.slack-sidebar-header-icon {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  /* Buzz pads sidebar buttons; in a 32px box that leaves the icon no room. */
+  padding: 0 !important;
+  color: var(--ss-textStrong) !important;
+  opacity: 1 !important;
+  visibility: visible !important;
+}
+/* The icons are drawn as masks on ::before. */
+.slack-sidebar-header-icon::before {
+  content: "";
+  flex: none;
+  width: 18px !important;
+  height: 18px !important;
+  background: currentColor;
+  -webkit-mask: var(--slack-header-icon) center / contain no-repeat;
+  mask: var(--slack-header-icon) center / contain no-repeat;
+}
+.slack-sidebar-header-icon[data-action="settings"] { --slack-header-icon: ${maskUrl(HEADER_ICONS.gear)}; }
+.slack-sidebar-header-icon[data-action="compose"] { --slack-header-icon: ${maskUrl(HEADER_ICONS.compose)}; }
+.slack-sidebar-find {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  margin-top: 8px;
+  padding: 0 8px;
+  border: 1px solid var(--ss-border);
+  border-radius: 8px;
+  background: var(--ss-searchFill);
+  color: var(--ss-textMuted);
+}
+.slack-sidebar-find:focus-within { border-color: var(--ss-textMuted); }
+.slack-sidebar-find svg { flex: none; }
+.slack-sidebar-find input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ss-textStrong);
+  font-size: 14px;
+}
+.slack-sidebar-find input::placeholder { color: var(--ss-textMuted); }
+/* Rows the find box leaves out, and section titles with no rows left. */
+[data-slack-find-miss] { display: none !important; }
+`;
+}
+
+function addSidebarHeader(ctx) {
+  if (!SIDEBAR_HEADER) return;
+  ctx.effect(() => {
+    const style = document.createElement("style");
+    style.dataset.plugin = "team.slack-sidebar";
+    style.textContent = sidebarHeaderCss();
+    document.head.appendChild(style);
+
+    const header = document.createElement("div");
+    header.className = "slack-sidebar-header";
+    header.innerHTML =
+      `<div class="slack-sidebar-header-top">` +
+      `<button type="button" class="slack-sidebar-header-name"><span></span>${headerSvg(HEADER_ICONS.chevron, 16)}</button>` +
+      `<div class="slack-sidebar-header-spacer"></div>` +
+      `<button type="button" class="slack-sidebar-header-icon" data-action="settings"></button>` +
+      `<button type="button" class="slack-sidebar-header-icon" data-action="compose"></button>` +
+      `</div>` +
+      `<label class="slack-sidebar-find">${headerSvg(HEADER_ICONS.find, 16)}<input type="text" spellcheck="false" autocomplete="off"></label>`;
+    const nameButton = header.querySelector(".slack-sidebar-header-name");
+    const nameText = nameButton.querySelector("span");
+    const settingsButton = header.querySelector('[data-action="settings"]');
+    const composeButton = header.querySelector('[data-action="compose"]');
+    const input = header.querySelector("input");
+    settingsButton.title = t("설정", "Settings");
+    settingsButton.setAttribute("aria-label", t("설정", "Settings"));
+    composeButton.title = t("새 메시지", "New message");
+    composeButton.setAttribute("aria-label", t("새 메시지", "New message"));
+    input.placeholder = t("대화 찾기...", "Find conversations...");
+    input.setAttribute("aria-label", t("대화 찾기", "Find conversations"));
+
+    nameButton.addEventListener("click", () => {
+      const target = document.querySelector(SWITCHER);
+      if (target) pressButton(target);
+    });
+    // Buzz → Settings… sends this event; it opens Settings the same way.
+    settingsButton.addEventListener("click", () => window.dispatchEvent(new Event("buzz:open-settings")));
+    // Open Buzz's New menu and choose New DM in it; if the item is not found
+    // the menu stays open to pick from.
+    composeButton.addEventListener("click", () => {
+      const target = document.querySelector(`${SIDEBAR} [aria-label="New options"]`);
+      if (!target) return;
+      pressButton(target);
+      let tries = 0;
+      const pick = () => {
+        const item = [...document.querySelectorAll('[role="menuitem"]')].find((el) =>
+          /^(New DM|새 DM)$/.test(el.textContent.trim()),
+        );
+        if (item) item.click();
+        else if (++tries < 10) requestAnimationFrame(pick);
+      };
+      requestAnimationFrame(pick);
+    });
+
+    // Find box: hide rows whose names do not contain the text, and section
+    // titles left with no rows.
+    let query = "";
+    const clearMarks = () => {
+      document.querySelectorAll("[data-slack-find-miss]").forEach((el) => el.removeAttribute("data-slack-find-miss"));
+    };
+    const rowName = (row) =>
+      (row.querySelector("[data-channel-id]")?.getAttribute("aria-label") || row.textContent || "").toLowerCase();
+    const applyFind = () => {
+      if (!query) {
+        clearMarks();
+        return;
+      }
+      const sections = new Map();
+      for (const row of document.querySelectorAll(`${SIDEBAR} [data-channel-sidebar-row]`)) {
+        const miss = !rowName(row).includes(query);
+        if (miss !== row.hasAttribute("data-slack-find-miss")) row.toggleAttribute("data-slack-find-miss", miss);
+        const section = row.closest("[data-sidebar-section]");
+        if (section) sections.set(section, (sections.get(section) || false) || !miss);
+      }
+      for (const section of document.querySelectorAll(`${SIDEBAR} [data-sidebar-section]`)) {
+        const miss = section.getAttribute("data-sidebar-section") === "pages" || !sections.get(section);
+        if (miss !== section.hasAttribute("data-slack-find-miss")) section.toggleAttribute("data-slack-find-miss", miss);
+      }
+    };
+    input.addEventListener("input", () => {
+      query = input.value.trim().toLowerCase();
+      applyFind();
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.isComposing) return;
+      if (event.key === "Escape") {
+        input.value = "";
+        query = "";
+        clearMarks();
+        input.blur();
+      } else if (event.key === "Enter" && query) {
+        const row = document.querySelector(`${SIDEBAR} [data-channel-sidebar-row]:not([data-slack-find-miss])`);
+        const link = row?.querySelector("a, button, [role=button]") || row;
+        link?.click();
+        input.value = "";
+        query = "";
+        clearMarks();
+      }
+    });
+
+    // Keep the header first in Buzz's sidebar frame and the name current.
+    let frame = 0;
+    const place = () => {
+      frame = 0;
+      const host = document.querySelector(`${SIDEBAR} [data-sidebar-frame]`);
+      if (host && host.firstElementChild !== header) host.insertBefore(header, host.firstElementChild);
+      const name = communityLabel();
+      if (nameText.textContent !== name) {
+        nameText.textContent = name;
+        nameButton.title = name;
+        nameButton.setAttribute("aria-label", t(`${name} 커뮤니티 바꾸기`, `Switch community from ${name}`));
+      }
+      if (query) applyFind();
+    };
+    const observer = new MutationObserver((records) => {
+      if (frame) return;
+      // The find marks themselves change attributes; only DOM additions matter.
+      if (!records.some((r) => r.type === "childList" || r.attributeName === "aria-label")) return;
+      frame = requestAnimationFrame(place);
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label"] });
+    place();
+    return () => {
+      observer.disconnect();
+      if (frame) cancelAnimationFrame(frame);
+      clearMarks();
+      header.remove();
+      style.remove();
+    };
+  });
+}
+
 function addLeftRail(ctx) {
   ctx.effect(() => {
     let rail;
@@ -4414,6 +4741,193 @@ function dmTitle(channel, session) {
   return people.filter(Boolean).join(", ") || channel.name || channel.id.slice(0, 10);
 }
 
+// Slack's DM with yourself, always last in Direct messages as "Name 나".
+// Buzz refuses a DM with only yourself, so this uses a private channel with
+// only you in it: named SELF_CHANNEL_NAME, made the first time the row is
+// clicked (or found if it already exists), and hidden from the channel list.
+// The row is a copy of one of Buzz's DM rows, so it looks the same.
+const SELF_DM = true;
+const SELF_CHANNEL_NAME = t("나에게", "note-to-self");
+const SELF_DM_STORE = "slack-style.self-dm.v1";
+
+const selfDmStore = {
+  read(scope) {
+    try {
+      return JSON.parse(localStorage.getItem(SELF_DM_STORE) || "{}")[scope] || "";
+    } catch {
+      return "";
+    }
+  },
+  write(scope, id) {
+    try {
+      const all = JSON.parse(localStorage.getItem(SELF_DM_STORE) || "{}");
+      all[scope] = id;
+      localStorage.setItem(SELF_DM_STORE, JSON.stringify(all));
+    } catch {}
+  },
+};
+
+function selfDmRow(ctx) {
+  const relay = ctx.relay;
+  if (!SELF_DM || !relay?.snapshot) return;
+  const esc = (id) => (typeof CSS !== "undefined" && CSS.escape ? CSS.escape(id) : id);
+  const currentSession = () => {
+    const snap = relay.snapshot();
+    return snap?.status === "ready" ? snap.session : undefined;
+  };
+  // The channel to use: the one saved for this community if it still
+  // exists, otherwise a channel of that name that is not a DM.
+  const findChannel = (session) => {
+    const scope = typeof session?.scope === "string" ? session.scope : "";
+    const channels = session?.channels?.list?.().channels ?? [];
+    const saved = selfDmStore.read(scope);
+    const byId = saved && channels.find((c) => c.id === saved);
+    if (byId) return byId;
+    const named = channels.find((c) => c.channelType !== "dm" && c.name === SELF_CHANNEL_NAME && !c.archived);
+    if (named && scope) selfDmStore.write(scope, named.id);
+    return named;
+  };
+  const open = (session, id) => {
+    const scope = typeof session?.scope === "string" ? session.scope : "";
+    const at = scope.lastIndexOf(":");
+    if (at < 0) return;
+    void ctx.navigation.open({
+      version: 1,
+      kind: "conversation",
+      scope: { communityOrigin: scope.slice(0, at), viewer: scope.slice(at + 1) },
+      channelId: id,
+    });
+  };
+  let creating = false;
+  const activate = async () => {
+    const session = currentSession();
+    if (!session) return;
+    const found = findChannel(session);
+    if (found) return open(session, found.id);
+    if (creating || typeof session.channelCreation?.create !== "function") return;
+    creating = true;
+    try {
+      const id = await session.channelCreation.create({ name: SELF_CHANNEL_NAME, visibility: "private" });
+      if (typeof id === "string" && id) {
+        selfDmStore.write(session.scope, id);
+        open(session, id);
+      }
+    } catch {
+    } finally {
+      creating = false;
+    }
+  };
+
+  ctx.effect(() => {
+    const style = document.createElement("style");
+    style.dataset.plugin = "team.slack-sidebar";
+    document.head.append(style);
+    let row;
+    let frame = 0;
+    const paint = () => {
+      frame = 0;
+      const session = currentSession();
+      const section = document.querySelector(`${SIDEBAR} [data-sidebar-section="dms"]`);
+      const viewer = session?.viewer || (typeof session?.scope === "string" ? session.scope.slice(session.scope.lastIndexOf(":") + 1) : "");
+      if (!session || !section || !viewer) {
+        row?.remove();
+        row = undefined;
+        if (style.textContent) style.textContent = "";
+        return;
+      }
+      const channel = findChannel(session);
+      const id = channel?.id || "";
+      // Buzz's own row for the channel stays out of the channel list.
+      const css = id
+        ? `[data-channel-sidebar-row]:not(.slack-self-row):has(button[data-channel-id="${esc(id)}"]) { display: none !important; }`
+        : "";
+      if (style.textContent !== css) style.textContent = css;
+
+      const rows = [...section.querySelectorAll("[data-channel-sidebar-row]:not(.slack-self-row)")];
+      const sample = rows.find((r) => r.querySelector("[data-dm-identity] img") && !r.querySelector("[data-dm-participant-count]"));
+      const last = rows[rows.length - 1];
+      if (!sample || !last) {
+        row?.remove();
+        row = undefined;
+        return;
+      }
+      if (!row || row.dataset.slackSample !== sample.querySelector("button[data-channel-id]")?.getAttribute("data-channel-id")) {
+        row?.remove();
+        row = sample.cloneNode(true);
+        row.classList.add("slack-self-row");
+        row.dataset.slackSample = sample.querySelector("button[data-channel-id]")?.getAttribute("data-channel-id") || "";
+        // Drop what belongs to the copied conversation: its unread marks,
+        // draft pencil, counts and menu button.
+        row.querySelectorAll("[data-channel-unread], [data-slack-count], [data-slack-draft-mark], [data-channel-priority], [aria-haspopup]").forEach((el) => {
+          if (!el.matches("button[data-channel-id]")) el.remove();
+        });
+        row.removeAttribute("data-slack-draft");
+        row.addEventListener("click", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          void activate();
+        }, true);
+        row.addEventListener("contextmenu", (event) => event.preventDefault(), true);
+      }
+      const button = row.querySelector("button[data-channel-id]") || row;
+      if (button.getAttribute("data-channel-id") !== id) button.setAttribute("data-channel-id", id);
+      // Picture: yours, from the profile button at the bottom of the left bar.
+      const mine = document.querySelector('[aria-label="Your profile"] img')?.getAttribute("src");
+      const img = row.querySelector("[data-dm-identity] img");
+      if (img && mine && img.getAttribute("src") !== mine) img.setAttribute("src", mine);
+      // Name: yours, then a quiet "나".
+      const profile = session.profiles?.snapshot?.()?.get?.(viewer);
+      const name = profile?.displayName || profile?.name || t("나", "You");
+      // The name element is picked once, when the row is copied; after that
+      // it holds the tag too, so it must not be looked up again.
+      let label = row.querySelector("[data-slack-self-label]");
+      if (!label) {
+        label = [...row.querySelectorAll("button[data-channel-id] *")]
+          .filter((el) => !el.closest("[data-dm-identity]") && !el.children.length && el.textContent.trim())
+          .sort((a, b) => b.textContent.length - a.textContent.length)[0];
+        label?.setAttribute("data-slack-self-label", "");
+      }
+      if (label && label.dataset.slackSelfName !== name) {
+        label.dataset.slackSelfName = name;
+        label.textContent = name;
+        const tag = document.createElement("span");
+        tag.className = "slack-self-tag";
+        tag.textContent = ` ${t("나", "you")}`;
+        label.append(tag);
+      }
+      const title = id ? name : t("누르면 나만 보는 비공개 채널을 만들어 메모를 남길 수 있습니다", "Click to make a private channel only you can see");
+      if (button.getAttribute("aria-label") !== name) button.setAttribute("aria-label", name);
+      if (button.title !== title) button.title = title;
+      // Selected while that channel is open (Buzz still marks its hidden row).
+      const selected = !!id && !!document.querySelector(`[data-channel-sidebar-row][data-selected]:not(.slack-self-row):has(button[data-channel-id="${esc(id)}"])`);
+      row.toggleAttribute("data-selected", selected);
+      if (button.hasAttribute("aria-current") !== selected) {
+        if (selected) button.setAttribute("aria-current", "page");
+        else button.removeAttribute("aria-current");
+      }
+      // Always last in the list.
+      if (last.nextElementSibling !== row || row.parentElement !== last.parentElement) last.after(row);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(paint);
+    };
+    const observer = new MutationObserver((records) => {
+      if (records.every((r) => r.target === row || row?.contains(r.target))) return;
+      schedule();
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-selected"] });
+    const stopRelay = relay.subscribe?.(schedule);
+    paint();
+    return () => {
+      observer.disconnect();
+      stopRelay?.();
+      if (frame) cancelAnimationFrame(frame);
+      row?.remove();
+      style.remove();
+    };
+  });
+}
+
 function hiddenDmRows(ctx) {
   const relay = ctx.relay;
   if (!relay?.snapshot) return;
@@ -4500,6 +5014,99 @@ function dmUnreadCounts(ctx) {
       observer.disconnect();
       document.querySelectorAll("[data-slack-count]").forEach((el) => el.removeAttribute("data-slack-count"));
     };
+  });
+}
+
+// Slack's Dock icon shows a number; Buzz shows a dot unless a plugin gives it
+// a count (macOS only; needs a Buzz with notifications.dockBadge). The number
+// is the sum of the counts Buzz's own sidebar shows: what Activity holds
+// unread (DM messages, mentions of you, replies in threads you follow), per
+// conversation, leaving out muted ones and those a notification gate turns
+// off. Buzz keeps this in one "inbox" list, so one subscription covers it.
+const DOCK_BADGE_COUNT = true;
+const DOCK_BADGE_SETTLE_MS = 150;
+// Recount at most this often while unread state keeps changing.
+const DOCK_BADGE_MIN_GAP_MS = 1000;
+
+function dockBadgeCount(ctx) {
+  const relay = ctx.relay;
+  if (!DOCK_BADGE_COUNT || typeof ctx.notifications?.dockBadge !== "function" || !relay?.snapshot) return;
+  const currentSession = () => {
+    const snap = relay.snapshot();
+    return snap?.status === "ready" ? snap.session : undefined;
+  };
+  ctx.notifications.dockBadge({
+    id: "slack-attention",
+    count(allows) {
+      const session = currentSession();
+      if (typeof session?.unread?.inbox !== "function") return 0;
+      const prefs = session.sidebarPreferences?.snapshot?.();
+      const muted = new Set(!prefs?.cached && Array.isArray(prefs?.data?.muted) ? prefs.data.muted : []);
+      const counts = new Map();
+      for (const item of session.unread.inbox()?.items ?? []) {
+        if (!item?.channelId || !(item.unreadCount > 0 || item.manual)) continue;
+        // Marked unread with nothing counted still counts the one marked, as in Buzz.
+        counts.set(item.channelId, (counts.get(item.channelId) ?? 0) + Math.max(item.unreadCount || 0, 1));
+      }
+      let total = 0;
+      for (const [channelId, n] of counts) {
+        if (muted.has(channelId)) continue;
+        try {
+          if (!allows({ kind: "conversation", channelId })) continue;
+        } catch {
+          continue;
+        }
+        total += n;
+      }
+      return total;
+    },
+    subscribe(listener) {
+      let session;
+      let stops = [];
+      let timer;
+      let lastCount = 0;
+      // Buzz calls these listeners while it walks its own listener sets, so
+      // nothing here subscribes or unsubscribes inside a callback: changes
+      // are handled on a timer, and recounts are spaced out.
+      const later = () => {
+        if (timer) return;
+        const wait = Math.max(DOCK_BADGE_SETTLE_MS, lastCount + DOCK_BADGE_MIN_GAP_MS - Date.now());
+        timer = setTimeout(run, wait);
+      };
+      const detach = () => {
+        for (const stop of stops) {
+          try {
+            stop?.();
+          } catch {}
+        }
+        stops = [];
+      };
+      function run() {
+        timer = undefined;
+        const next = currentSession();
+        if (next !== session) {
+          detach();
+          session = next;
+          try {
+            stops.push(session?.unread?.subscribeInbox?.(later));
+          } catch {}
+          try {
+            stops.push(session?.sidebarPreferences?.subscribe?.(later));
+          } catch {}
+        }
+        lastCount = Date.now();
+        listener();
+      }
+      const stopRelay = relay.subscribe?.(later);
+      later();
+      return () => {
+        clearTimeout(timer);
+        timer = undefined;
+        stopRelay?.();
+        detach();
+        session = undefined;
+      };
+    },
   });
 }
 
@@ -7289,8 +7896,10 @@ export function apply(ctx) {
   addChannelNotifyMenu(ctx);
   groupDmMentionGate(ctx);
   hiddenDmRows(ctx);
+  selfDmRow(ctx);
   draftMarks(ctx);
   dmUnreadCounts(ctx);
+  dockBadgeCount(ctx);
   dmSectionMenu(ctx);
   linkPreviewCards(ctx);
   forumCards(ctx);
@@ -7308,6 +7917,7 @@ export function apply(ctx) {
   addFormatBars(ctx);
   addDockNewButton(ctx);
   addLeftRail(ctx);
+  addSidebarHeader(ctx);
   addChannelTabs(ctx);
   registerActivityShortcuts(ctx);
   registerHuddlesPage(ctx);
