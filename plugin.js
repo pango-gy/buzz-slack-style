@@ -2155,8 +2155,10 @@ ${Object.entries(FILE_KIND_COLORS).map(([kind, color]) => `.slack-pending-kind[d
   font-size: 13px; font-weight: 600; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.3);
 }
 .slack-screen-bar button { border-color: rgba(255, 255, 255, 0.3); background: #E01E5A; border-color: #E01E5A; color: #fff; }
+/* Big from the start, over the chat, leaving the right side for the
+   share's thread. It can be moved and resized. */
 .slack-screen-viewer {
-  position: fixed; right: 24px; bottom: 24px; width: 640px; height: 420px;
+  position: fixed; left: 16px; top: 52px; width: calc(100vw - 500px); height: calc(100vh - 76px);
   min-width: 280px; min-height: 180px; resize: both; overflow: hidden;
   z-index: var(--layer-popover, 1000);
   display: flex; flex-direction: column;
@@ -5572,8 +5574,31 @@ function screenShare(ctx) {
   });
 
   // The share's message: a card with "화면 보기" in place of its link.
+  // The share message's thread opens beside the chat when a share starts
+  // or is watched, as a place to talk about the screen. Buzz opens a thread
+  // from the message's Reply button, which appears once the row is hovered.
+  const openThread = (from) => {
+    const row = from?.closest?.("[data-message-id]");
+    if (!row) return;
+    const press = () => {
+      const reply = row.querySelector('button[aria-label="Reply"]');
+      if (!reply) return false;
+      reply.click();
+      return true;
+    };
+    if (press()) return;
+    for (const type of ["pointerover", "pointerenter", "mouseover", "mouseenter", "mousemove"])
+      row.dispatchEvent(new MouseEvent(type, { bubbles: !type.endsWith("enter") }));
+    let tries = 0;
+    const retry = () => {
+      if (!press() && ++tries < 20) requestAnimationFrame(retry);
+    };
+    requestAnimationFrame(retry);
+  };
+
   function ScreenCard({ url, messageId }) {
     React.useSyncExternalStore(subscribe, () => version);
+    const card = React.useRef(null);
     const [, , channelId, token] = new URL(url).pathname.split("/");
     const mine = sharing?.token === token;
     // The sharer learns its share message's id here, so stopping can post
@@ -5584,6 +5609,11 @@ function screenShare(ctx) {
     React.useEffect(() => {
       if (!mine && channelId && token && messageId) checkEnded(channelId, token, messageId);
     }, [token, messageId]);
+    React.useEffect(() => {
+      if (!mine || sharing.threadOpened || !card.current) return;
+      sharing.threadOpened = true;
+      openThread(card.current);
+    });
     const waiting = checking.has(token);
     const label = mine
       ? t("내 화면을 공유하고 있습니다", "You're sharing your screen")
@@ -5592,7 +5622,7 @@ function screenShare(ctx) {
         : t("화면 공유", "Screen share");
     return h(
       "div",
-      { className: "slack-screen-card" },
+      { className: "slack-screen-card", ref: card },
       h("span", { className: "slack-screen-card-icon", dangerouslySetInnerHTML: { __html: SCREEN_ICON } }),
       h("span", { className: "slack-screen-card-label" }, label),
       mine
@@ -5600,7 +5630,14 @@ function screenShare(ctx) {
         : !over && messageId && channelId && token
           ? h(
             "button",
-            { type: "button", disabled: waiting, onClick: () => watch(channelId, token, messageId) },
+            {
+              type: "button",
+              disabled: waiting,
+              onClick: (event) => {
+                openThread(event.currentTarget);
+                watch(channelId, token, messageId);
+              },
+            },
             waiting ? t("확인 중…", "Checking…") : open ? t("보는 중", "Watching") : t("화면 보기", "Watch"),
           )
           : null,
