@@ -3550,14 +3550,19 @@ const RAIL_ITEMS = [
 const DOCK_ICON_MARK = encodeURIComponent(COLORS.textStrong);
 // The count on 내 활동 in the left bar (Slack's light purple).
 const RAIL_BADGE = "#A77BD6";
+// Slack's "Unread mentions" pill in the sidebar.
+const UNREAD_MENTION_CUE = "#C9A0F0";
+const UNREAD_MENTION_CUE_TEXT = "#2A0E3D";
 
-/* The "↑ 3 unread" pill over the channel list, as Slack's "More unreads":
-   one line of bold white text on a pill a shade lighter than the sidebar,
-   centered at the top or bottom of the list, without Buzz's DM pictures. */
+/* The "↑ 3 unread" pill over the channel list, as Slack's "Unread
+   mentions": an arrow toward them and bold dark text on a light purple
+   pill, centered at the top or bottom of the list, without Buzz's DM
+   pictures. Buzz raises this cue only for conversations that need you
+   (mentions, DMs, replies to you), the ones Slack calls mentions. */
 function unreadCueCss(c) {
   const cue = `${SIDEBAR} div[data-edge][data-visible]`;
   const button = `${SIDEBAR} button[data-edge]`;
-  const label = JSON.stringify(t("읽지 않은 항목 더 보기", "More unreads"));
+  const label = (arrow) => JSON.stringify(`${arrow} ${t("읽지 않은 멘션", "Unread mentions")}`);
   return `
 ${cue}:not([data-beside-action]):not([data-share-action-row]) {
   inset-inline: 0 !important;
@@ -3573,17 +3578,18 @@ ${cue}[data-edge="above"]:not([data-beside-action]):not([data-share-action-row])
 ${button} {
   height: 28px !important;
   padding-inline: 12px !important;
-  border: 1px solid color-mix(in srgb, ${c.sidebar} 72%, #fff) !important;
+  border: 0 !important;
   border-radius: 999px !important;
-  background: color-mix(in srgb, ${c.sidebar} 92%, #fff) !important;
-  color: ${c.textStrong} !important;
+  background: ${UNREAD_MENTION_CUE} !important;
+  color: ${UNREAD_MENTION_CUE_TEXT} !important;
   font-size: 13px !important;
   font-weight: 700 !important;
 }
-${button}:hover { background: color-mix(in srgb, ${c.sidebar} 84%, #fff) !important; }
+${button}:hover { background: color-mix(in srgb, ${UNREAD_MENTION_CUE} 88%, #fff) !important; }
 ${button} [class~="buzz-button-label"] { gap: 6px !important; flex-wrap: nowrap !important; }
-${button} :is([class*="unreadDmPreviews"], [class*="unreadEdgeLabel"]) { display: none !important; }
-${button} [class~="buzz-button-label"]::after { content: ${label}; white-space: nowrap; }
+${button} :is([class*="unreadDmPreviews"], [class*="unreadEdgeLabel"], svg) { display: none !important; }
+${button} [class~="buzz-button-label"]::after { content: ${label("↓")}; white-space: nowrap; }
+${button}[data-edge="above"] [class~="buzz-button-label"]::after { content: ${label("↑")}; }
 `;
 }
 
