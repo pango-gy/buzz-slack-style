@@ -5289,11 +5289,27 @@ function screenShare(ctx) {
       return;
     }
     let stream;
-    try {
-      stream = await navigator.mediaDevices.getDisplayMedia({
+    const capture = () =>
+      navigator.mediaDevices.getDisplayMedia({
         video: { width: { ideal: 2560 }, height: { ideal: 1600 }, frameRate: { ideal: 15, max: 30 } },
         audio: false,
       });
+    try {
+      try {
+        stream = await capture();
+      } catch (error) {
+        // Buzz on a Mac lets the screen be captured only while the page
+        // already holds the microphone (as in a huddle). Outside a huddle,
+        // hold it for a moment and ask again.
+        if (error?.name !== "NotAllowedError") throw error;
+        const mic = await revealAddress();
+        if (!mic) throw error;
+        try {
+          stream = await capture();
+        } finally {
+          mic.getTracks().forEach((track) => track.stop());
+        }
+      }
     } catch (error) {
       // On a Mac a refusal also comes from Screen Recording being off for Buzz.
       if (error?.name === "NotAllowedError")
@@ -5642,9 +5658,20 @@ function screenShare(ctx) {
         button.className = "slack-screen-huddle-button";
         button.dataset.place = place;
         button.innerHTML = SCREEN_ICON;
+        const go = () =>
+          startShare().catch((error) => note(t(`화면 공유를 시작하지 못했습니다. (${error?.name || error})`, `Couldn't start sharing. (${error?.name || error})`)));
+        // Acting on press, not release: Buzz can redraw the header between
+        // the two, and the click is lost with the old button. The keyboard
+        // still works through click (detail 0).
+        button.addEventListener("pointerdown", (event) => {
+          if (event.button !== 0) return;
+          event.preventDefault();
+          event.stopPropagation();
+          go();
+        });
         button.addEventListener("click", (event) => {
           event.stopPropagation();
-          startShare();
+          if (event.detail === 0) go();
         });
         before.before(button);
       }
