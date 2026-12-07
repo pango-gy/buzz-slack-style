@@ -5367,7 +5367,7 @@ function screenShare(ctx) {
     const close = () => {
       clearTimeout(timer);
       // Tell the sharer right away so their count drops.
-      if (pc.signalingState !== "closed") signal(channelId, rootId, "leave", token, nonce).catch(() => {});
+      if (!view.ending && pc.signalingState !== "closed") signal(channelId, rootId, "leave", token, nonce).catch(() => {});
       pc.close();
       box.remove();
       viewing.delete(token);
@@ -5394,7 +5394,15 @@ function screenShare(ctx) {
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
     });
-    const view = { pc, nonce, box, close, answered: false };
+    // The share is over: say so, then close the window by itself.
+    const end = () => {
+      if (view.ending) return;
+      view.ending = true;
+      video.srcObject = null;
+      say(t("화면 공유가 끝났습니다.", "The screen share ended."));
+      setTimeout(close, 2500);
+    };
+    const view = { pc, nonce, box, close, end, answered: false, ending: false };
     viewing.set(token, view);
     document.body.append(box);
     changed();
@@ -5417,7 +5425,13 @@ function screenShare(ctx) {
         clearTimeout(timer);
         say("");
       } else if (pc.connectionState === "failed") fail();
-      else if (pc.connectionState === "disconnected") say(t("연결이 끊어졌습니다.", "Disconnected."));
+      else if (pc.connectionState === "disconnected") {
+        say(t("연결이 끊어졌습니다.", "Disconnected."));
+        // The sharer stopped or went away: close unless it comes back soon.
+        setTimeout(() => {
+          if (pc.connectionState !== "connected" && viewing.get(token)?.pc === pc) view.end();
+        }, 8000);
+      }
     });
     try {
       pc.addTransceiver("video", { direction: "recvonly" });
@@ -5441,11 +5455,7 @@ function screenShare(ctx) {
     } else if (type === "end") {
       ended.add(token);
       changed();
-      if (view) {
-        const status = view.box.querySelector(".slack-screen-viewer-status");
-        status.textContent = t("화면 공유가 끝났습니다.", "The screen share ended.");
-        status.hidden = false;
-      }
+      view?.end();
     }
   };
 
