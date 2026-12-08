@@ -985,7 +985,7 @@ ${SIDEBAR} details > summary :not(svg, svg *) {
 
 /* Hover toolbar on a message: Slack's rounded rectangle with square-ish
    buttons instead of Buzz's pill. */
-/* Measured from Slack: 41px tall, 12px corners, a #CBCBCB border. */
+/* Measured from Slack: 41px tall, 12px corners, a light gray border. */
 [role="group"][aria-label="Message actions"] {
   border-radius: ${TOOLBAR_RADIUS}px !important;
   corner-shape: round !important;
@@ -997,8 +997,11 @@ ${SIDEBAR} details > summary :not(svg, svg *) {
 }
 :root[data-color-mode="dark"] [role="group"][aria-label="Message actions"] { background: ${FILE_CARD_BG_DARK} !important; border-color: rgba(255, 255, 255, 0.14) !important; }
 /* Slack's icons are darker and a little larger than Buzz's. */
-[role="group"][aria-label="Message actions"] :is(button, [role="button"]) { color: var(--text-standard) !important; }
-[role="group"][aria-label="Message actions"] :is(button, [role="button"]) svg { width: 18px !important; height: 18px !important; }
+[role="group"][aria-label="Message actions"] :is(button, [role="button"]) { color: ${TOOLBAR_ICON.color} !important; }
+[role="group"][aria-label="Message actions"] :is(button, [role="button"]):hover { color: ${TOOLBAR_ICON.hover} !important; background: ${TOOLBAR_ICON.hoverBg} !important; }
+:root[data-color-mode="dark"] [role="group"][aria-label="Message actions"] :is(button, [role="button"]) { color: ${TOOLBAR_ICON.darkColor} !important; }
+:root[data-color-mode="dark"] [role="group"][aria-label="Message actions"] :is(button, [role="button"]):hover { color: ${TOOLBAR_ICON.darkHover} !important; background: ${TOOLBAR_ICON.darkHoverBg} !important; }
+[role="group"][aria-label="Message actions"] :is(button, [role="button"]) svg { width: ${TOOLBAR_ICON.size}px !important; height: ${TOOLBAR_ICON.size}px !important; }
 /* The toolbar's icons, Slack's thin ones (TOOLBAR_ICONS): Buzz's own SVG is
    hidden and the box holding it paints the mask instead. */
 .slack-forward-button { display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; cursor: pointer; padding: 0; }
@@ -1006,11 +1009,11 @@ ${SIDEBAR} details > summary :not(svg, svg *) {
 [role="group"][aria-label="Message actions"] [data-slack-icon] svg { visibility: hidden !important; }
 [role="group"][aria-label="Message actions"] [data-slack-icon] :has(> svg),
 .slack-forward-button::before {
-  width: 18px !important; height: 18px !important; display: inline-block; background: currentColor !important;
+  width: ${TOOLBAR_ICON.size}px !important; height: ${TOOLBAR_ICON.size}px !important; display: inline-block; background: currentColor !important;
 }
 .slack-forward-button::before { content: ""; }
 ${Object.entries(TOOLBAR_ICONS).map(([label, d]) => {
-  const mask = toolbarMask(d, label === "More message actions" ? 2.6 : 1.6);
+  const mask = toolbarMask(d, label === "More message actions" ? 2.6 : 1.7);
   const where = label === "share" ? `.slack-forward-button::before` : `[role="group"][aria-label="Message actions"] [data-slack-icon=${JSON.stringify(label)}] :has(> svg)`;
   return `${where} { -webkit-mask: ${mask} center / contain no-repeat; mask: ${mask} center / contain no-repeat; }`;
 }).join("\n")}
@@ -7113,7 +7116,9 @@ const toolbarMask = (d, width = 1.6) =>
 
 // The toolbar's corners and border, and its tooltips (measured from Slack).
 const TOOLBAR_RADIUS = 12;
-const TOOLBAR_BORDER = "#CBCBCB";
+const TOOLBAR_BORDER = "rgba(29, 28, 29, 0.13)";
+// Slack's toolbar icons: 20px, gray, darker on hover.
+const TOOLBAR_ICON = { size: 20, color: "#616061", hover: "#1D1C1D", darkColor: "#ABABAD", darkHover: "#E8E8E8", hoverBg: "rgba(29, 28, 29, 0.06)", darkHoverBg: "rgba(255, 255, 255, 0.08)" };
 
 const TOOLBAR_TIPS = {
   "Add reaction": t("반응 추가...", "Add reaction..."),
