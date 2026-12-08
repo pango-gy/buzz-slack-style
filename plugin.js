@@ -1022,6 +1022,55 @@ ${Object.entries(TOOLBAR_ICONS).map(([label, d]) => {
   corner-shape: round !important;
 }
 
+/* A message's thread, as in Slack. Its message turns yellow while the
+   thread is open beside the chat. The reply count is a plain blue line;
+   hovering the message turns it into a card with the last reply's time
+   (data-slack-last, set by threadSummaryCards) and a chevron. */
+[data-highlight-surface][data-thread-open],
+[data-highlight-surface][data-thread-open]:hover { background: ${THREAD_OPEN_BG} !important; }
+[data-highlight-surface][data-thread-open]::before { content: none !important; }
+:root[data-color-mode="dark"] [data-highlight-surface][data-thread-open],
+:root[data-color-mode="dark"] [data-highlight-surface][data-thread-open]:hover { background: ${THREAD_OPEN_BG_DARK} !important; }
+[data-highlight-surface] [data-thread-summary] {
+  border: 1px solid transparent !important;
+  border-radius: 8px !important;
+  corner-shape: round !important;
+  background: transparent !important;
+  box-sizing: border-box;
+  justify-content: flex-start !important;
+}
+[data-highlight-surface] [data-thread-summary] [class~="buzz-button-label"] { justify-content: flex-start !important; }
+[data-highlight-surface] [data-thread-summary]::before,
+[data-highlight-surface] [data-thread-summary]::after { display: none !important; }
+[data-highlight-surface] [data-thread-summary] [class~="buzz-button-label"] { gap: 6px !important; }
+[data-highlight-surface] [data-thread-summary] [class~="buzz-button-label"] > span:not([data-thread-working], [data-thread-draft]),
+[data-highlight-surface] [data-thread-summary] [data-slack-ko]::after {
+  color: ${SLACK_LINK} !important;
+  font-weight: 700 !important;
+}
+:root[data-color-mode="dark"] [data-highlight-surface] [data-thread-summary] [class~="buzz-button-label"] > span:not([data-thread-working], [data-thread-draft]),
+:root[data-color-mode="dark"] [data-highlight-surface] [data-thread-summary] [data-slack-ko]::after { color: ${SLACK_LINK_DARK} !important; }
+[data-highlight-surface] [data-thread-summary] [data-slack-last]::before {
+  content: attr(data-slack-last);
+  order: 10;
+  display: none;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-subtle);
+}
+[data-highlight-surface]:hover [data-thread-summary] {
+  width: min(600px, 100%) !important;
+  max-width: 100% !important;
+  padding-right: 30px !important;
+  background: ${FILE_CARD_BG} ${THREAD_CHEVRON} no-repeat right 10px center / 14px 14px !important;
+  border-color: ${THREAD_CARD_BORDER} !important;
+}
+:root[data-color-mode="dark"] [data-highlight-surface]:hover [data-thread-summary] {
+  background-color: ${FILE_CARD_BG_DARK} !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+}
+[data-highlight-surface]:hover [data-thread-summary] [data-slack-last]::before { display: inline; }
+
 /* Message box rows sit closer together, as in Slack. */
 [data-composer-surface] { --composer-gap: 4px; }
 ${FORMAT_BAR ? `/* Slack's formatting bar across the top of the message box (added by
@@ -3186,7 +3235,7 @@ const TRANSLATION_PATTERNS = LANG === "en" ? [] : [
   [/^(.+) (?:is|are) working$/, "$1 작업 중"],
   [/^(.+) local time$/, "현지 시간 $1"],
   [/^Managed by (.+)$/, "$1 님이 관리"],
-  [/^(\d+) repl(?:y|ies)$/, "답글 $1개"],
+  [/^(\d+) repl(?:y|ies)$/, "$1개의 댓글"],
   [/^Last reply (.+)$/, "마지막 답글 $1"],
   [/^Remove from (.+)$/, "$1에서 제거"],
   [/^(\d+)\s+unread$/, t("$1개 안 읽음", "$1 unread")],
@@ -7142,6 +7191,92 @@ function messageToolbar(ctx) {
   });
 }
 
+// A thread's message and reply count, as in Slack (styles above): the
+// count's card shows when the last reply came ("오늘 오전 9:32에"). Buzz's
+// summary has no time, so each thread's replies are read once from the
+// relay (again when the count changes) and the time is set on the label.
+const THREAD_OPEN_BG = "#FEF7E0";
+const THREAD_OPEN_BG_DARK = "rgba(242, 199, 68, 0.12)";
+const THREAD_CARD_BORDER = "#DDDDDD";
+const SLACK_LINK = "#1264A3";
+const SLACK_LINK_DARK = "#1D9BD1";
+const THREAD_CHEVRON = `url("data:image/svg+xml,${encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='#616061' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M9 5l7 7-7 7'/></svg>")}")`;
+function lastReplyText(secs) {
+  const at = new Date(secs * 1000);
+  const now = new Date();
+  const day = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(now) - day(at)) / 86400000);
+  const time = at.toLocaleTimeString(LANG === "en" ? "en-US" : "ko-KR", { hour: "numeric", minute: "2-digit" });
+  const sameYear = at.getFullYear() === now.getFullYear();
+  if (LANG === "en") {
+    if (days === 0) return `Last reply today at ${time}`;
+    if (days === 1) return `Last reply yesterday at ${time}`;
+    return `Last reply ${at.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(sameYear ? {} : { year: "numeric" }) })}`;
+  }
+  if (days === 0) return `오늘 ${time}에`;
+  if (days === 1) return `어제 ${time}에`;
+  return `${sameYear ? "" : `${at.getFullYear()}년 `}${at.getMonth() + 1}월 ${at.getDate()}일에`;
+}
+function threadSummaryCards(ctx) {
+  const session = () => {
+    const relay = ctx.relay.snapshot();
+    return relay?.status === "ready" ? relay.session : null;
+  };
+  // root id → { count, secs, pending }
+  const known = new Map();
+  const LABEL = '[data-highlight-surface] [data-thread-summary] [class~="buzz-button-label"]';
+  const sync = () => {
+    for (const label of document.querySelectorAll(LABEL)) {
+      const rootId = label.closest("[data-message-id]")?.getAttribute("data-message-id");
+      if (!rootId) continue;
+      const count = label.textContent.replace(/\s+/g, " ").trim();
+      let entry = known.get(rootId);
+      if (!entry || (entry.count !== count && !entry.pending)) {
+        const current = session();
+        if (typeof current?.read !== "function") continue;
+        entry = { count, secs: entry?.secs, pending: true };
+        known.set(rootId, entry);
+        const mine = entry;
+        current
+          .read([{ kinds: [9], "#e": [rootId], limit: 500 }], { signal: AbortSignal.timeout(10000) })
+          .then((events) => {
+            const times = (Array.isArray(events) ? events : []).map((event) => event?.created_at).filter((n) => typeof n === "number");
+            if (times.length) mine.secs = Math.max(...times);
+          })
+          .catch(() => {})
+          .finally(() => {
+            mine.pending = false;
+            sync();
+          });
+      }
+      const text = entry.secs ? lastReplyText(entry.secs) : null;
+      if (text) {
+        if (label.getAttribute("data-slack-last") !== text) label.setAttribute("data-slack-last", text);
+      } else if (label.hasAttribute("data-slack-last")) label.removeAttribute("data-slack-last");
+    }
+  };
+  ctx.effect(() => {
+    let queued = false;
+    const observer = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        sync();
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    // "오늘" becomes "어제" after midnight.
+    const timer = setInterval(sync, 60000);
+    sync();
+    return () => {
+      observer.disconnect();
+      clearInterval(timer);
+      document.querySelectorAll("[data-slack-last]").forEach((el) => el.removeAttribute("data-slack-last"));
+    };
+  });
+}
+
 // A picture in a message, sized as Slack does: up to 360px tall and up to
 // 720px wide (Buzz: up to 320px tall and 360px wide, so wide pictures were
 // small), with 8px corners. Buzz writes the size on each picture's own style
@@ -9093,6 +9228,7 @@ export function apply(ctx) {
   composerFileTypes(ctx);
   fileGroupHeaders(ctx);
   messageToolbar(ctx);
+  threadSummaryCards(ctx);
   slackImageSizes(ctx);
   uploadStatusKorean(ctx);
   pendingUploadMessages(ctx);
