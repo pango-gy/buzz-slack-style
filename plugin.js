@@ -935,6 +935,10 @@ ${SIDEBAR} details > summary :not(svg, svg *) {
 [data-highlight-surface] [class*="_continuationTime_"] {
   font-size: ${SIZES.messageTime}px !important;
 }
+/* A message's time from an earlier day: "어제 오후 6:10" instead of Buzz's
+   "Yesterday at 오후 6:10" (data-slack-ko, set by messageTimes). */
+[data-highlight-surface] time > [data-slack-ko] { font-size: 0 !important; }
+[data-highlight-surface] time > [data-slack-ko]::after { content: attr(data-slack-ko); font-size: ${SIZES.messageTime}px; }
 /* Picture column: the picture and the empty column of follow-up lines are
    the same width, so text stays aligned under the name. */
 [data-highlight-surface] :is([class*="_messageAvatar_"], [class*="_messageGutter_"]) {
@@ -7191,6 +7195,42 @@ function messageToolbar(ctx) {
   });
 }
 
+// A message's time from an earlier day reads "Yesterday at 오후 6:10" in
+// Buzz (its day words are English, the clock follows the system). The time
+// is left to Buzz and the Korean is drawn over it, as in Slack's
+// "어제 오후 6:10".
+function messageTimes(ctx) {
+  if (LANG === "en") return;
+  const SPAN = '[data-highlight-surface] time > span[aria-hidden="true"]';
+  const sync = () => {
+    for (const span of document.querySelectorAll(SPAN)) {
+      const text = span.textContent.trim();
+      const match = /^(.+?) at (.+)$/.exec(text);
+      const next = match ? `${translated(match[1]) ?? match[1]} ${match[2]}` : null;
+      if (next) {
+        if (span.getAttribute("data-slack-ko") !== next) span.setAttribute("data-slack-ko", next);
+      } else if (span.hasAttribute("data-slack-ko")) span.removeAttribute("data-slack-ko");
+    }
+  };
+  ctx.effect(() => {
+    let queued = false;
+    const observer = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        sync();
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    sync();
+    return () => {
+      observer.disconnect();
+      document.querySelectorAll(`${SPAN}[data-slack-ko]`).forEach((el) => el.removeAttribute("data-slack-ko"));
+    };
+  });
+}
+
 // A thread's message and reply count, as in Slack (styles above): the
 // count's card shows when the last reply came ("오늘 오전 9:32에"). Buzz's
 // summary has no time, so each thread's replies are read once from the
@@ -9229,6 +9269,7 @@ export function apply(ctx) {
   fileGroupHeaders(ctx);
   messageToolbar(ctx);
   threadSummaryCards(ctx);
+  messageTimes(ctx);
   slackImageSizes(ctx);
   uploadStatusKorean(ctx);
   pendingUploadMessages(ctx);
