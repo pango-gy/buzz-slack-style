@@ -2512,6 +2512,12 @@ ${SIDEBAR} .buzz-avatar-status:is([data-status="away"], [data-status="offline"])
    an old mask there that hides every row: the list is laid out but empty.
    Slack's list has no fade, so the mask is dropped. */
 .shell-navigation [data-scroll-fade] { -webkit-mask-image: none !important; mask-image: none !important; }
+/* Buzz fades each sidebar row in (opacity 0 → 1). Opening a conversation
+   from an alert remounts rows while the window is still in the background,
+   where that fade cannot run, and a row can be left at opacity 0: laid out
+   and "visible", yet blank. Slack's rows do not fade, so they are always
+   fully shown; only a row Buzz is taking away keeps its fade. */
+.shell-navigation [data-card-row]:not([data-card-leaving]) { opacity: 1 !important; }
 
 /* Message author names: Buzz uses medium (500); Slack shows them bold. */
 [data-copy-author] strong,
