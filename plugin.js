@@ -2506,6 +2506,12 @@ ${SIDEBAR} .buzz-avatar-status:is([data-status="away"], [data-status="offline"])
 .shell-navigation[data-sidebar-open] > .shell-navigation-content {
   visibility: visible !important;
 }
+/* Buzz fades the channel list's top and bottom edges with a mask that it
+   swaps as the list scrolls. Opening a conversation from an alert scrolls
+   the list while the window is still in the background, and WebKit can keep
+   an old mask there that hides every row: the list is laid out but empty.
+   Slack's list has no fade, so the mask is dropped. */
+.shell-navigation [data-scroll-fade] { -webkit-mask-image: none !important; mask-image: none !important; }
 
 /* Message author names: Buzz uses medium (500); Slack shows them bold. */
 [data-copy-author] strong,
