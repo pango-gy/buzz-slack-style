@@ -7330,6 +7330,11 @@ function threadSummaryCards(ctx) {
 // small), with 8px corners. Buzz writes the size on each picture's own style
 // from its known shape ("w / h"), so this rewrites that width the same way.
 const IMAGE_MAX = { width: 720, height: 360, radius: 8, border: "#CCCCCC" };
+// An app's picture (a bot or integration, whose name Buzz shows with its
+// owner, "Datadog · 홍길동") is at most 360px wide and 500px tall, as Slack
+// shows an app's attached image. Like Slack, a small picture keeps its own
+// size once it has loaded, rather than being stretched.
+const APP_IMAGE_MAX = { width: 360, height: 500 };
 // Tiles for two or more pictures in one message (measured from Slack).
 const IMAGE_TILE = { width: 408, height: 230, gap: 8, bg: "#F8F8F8" };
 function slackImageSizes(ctx) {
@@ -7353,7 +7358,12 @@ function slackImageSizes(ctx) {
       if (!(ratio > 0)) continue;
       const box = image.closest('[class*="_messageContent_"], [data-highlight-surface]');
       const room = box ? box.clientWidth - 8 : IMAGE_MAX.width;
-      const width = `${Math.max(1, Math.floor(Math.min(IMAGE_MAX.width, room, IMAGE_MAX.height * ratio)))}px`;
+      const app = image.closest("[data-highlight-surface]")?.querySelector('[class*="_authorOwner_"]');
+      const max = app ? APP_IMAGE_MAX : IMAGE_MAX;
+      // The full picture, not its blurred placeholder thumbnail.
+      const full = [...image.querySelectorAll("img")].find((img) => img.src === image.href);
+      const own = full?.naturalWidth || Infinity;
+      const width = `${Math.max(1, Math.floor(Math.min(max.width, room, max.height * ratio, own)))}px`;
       if (image.style.getPropertyValue("width") !== width || image.style.getPropertyPriority("width") !== "important")
         image.style.setProperty("width", width, "important");
       if (image.style.getPropertyValue("max-width") !== "100%") image.style.setProperty("max-width", "100%", "important");
@@ -7371,10 +7381,16 @@ function slackImageSizes(ctx) {
     });
     observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style"] });
     addEventListener("resize", sync);
+    // A picture's own size is known once it loads (load does not bubble).
+    const loaded = (event) => {
+      if (event.target instanceof HTMLImageElement && event.target.closest('a[class*="_attachmentImage_"]')) sync();
+    };
+    document.addEventListener("load", loaded, true);
     sync();
     return () => {
       observer.disconnect();
       removeEventListener("resize", sync);
+      document.removeEventListener("load", loaded, true);
     };
   });
 }
