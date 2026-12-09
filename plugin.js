@@ -7725,6 +7725,15 @@ const LINK_PREVIEW_HOPS = 4;
 // Width (px) of a link card; narrower conversations shrink it (Slack: ~720).
 const LINK_PREVIEW_WIDTH = 720;
 
+// A Datadog page (an alert's monitor, graph or event).
+const isDatadogLink = (url) => {
+  try {
+    return /(^|\.)datadoghq\.(com|eu)$|(^|\.)ddog-gov\.com$/i.test(new URL(url).hostname);
+  } catch {
+    return false;
+  }
+};
+
 function linkPreviewCards(ctx) {
   const conversation = ctx.conversation;
   const host = ctx.host;
@@ -7921,9 +7930,11 @@ function linkPreviewCards(ctx) {
   conversation.registerLinkPreview({
     id: "slack-link-card",
     title: t("링크 미리보기", "Link preview"),
-    // Other plugins' cards for their own links (GitHub and so on) win.
-    order: 100,
-    matches: (url) => https(url) && !isScreenLink(url),
+    // Other plugins' cards for their own links (GitHub and so on, order 0)
+    // win. Buzz's own small card is the catch-all at 100; this one goes just
+    // before it, except for Datadog links, which keep Buzz's small card.
+    order: 99,
+    matches: (url) => https(url) && !isScreenLink(url) && !isDatadogLink(url),
     component: SlackLinkCard,
   });
   // Buzz offers only links written with https:// to link previews. A link
