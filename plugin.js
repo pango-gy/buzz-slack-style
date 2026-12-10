@@ -7251,6 +7251,60 @@ function messageTimes(ctx) {
   });
 }
 
+// One "..." per working agent, at the bottom. Buzz shows an agent's work under
+// each message that asked for it and again at the end of the conversation, so
+// an agent asked twice could show three. An earlier one is hidden while a
+// later one in the same conversation covers all its agents. "Couldn't finish"
+// and "Stopped" notes are not working marks and stay.
+function singleWorkingDots(ctx) {
+  const MARK = "data-slack-earlier-work";
+  const agentsOf = (el) => [...el.querySelectorAll('[class*="_agentAvatarGroupItem_"][title]')].map((item) => item.title);
+  const sync = () => {
+    for (const scroller of document.querySelectorAll("[data-message-scroller]")) {
+      const later = new Set();
+      const marks = [...scroller.querySelectorAll("[data-message-activity], [data-conversation-activity]")];
+      for (const el of marks.reverse()) {
+        if (el.closest("[data-message-scroller]") !== scroller) continue;
+        const agents = agentsOf(el);
+        const working =
+          !el.hasAttribute("data-leaving") &&
+          (el.hasAttribute("data-conversation-activity") || !!el.querySelector("[data-activity-controls] [data-thread-working]"));
+        // Buzz draws at most three pictures, so three may stand for more.
+        const hide =
+          working &&
+          el.hasAttribute("data-message-activity") &&
+          !el.querySelector("[data-activity-failure]") &&
+          agents.length > 0 &&
+          agents.length < 3 &&
+          agents.every((agent) => later.has(agent));
+        if (el.hasAttribute(MARK) !== hide) el.toggleAttribute(MARK, hide);
+        if (working) agents.forEach((agent) => later.add(agent));
+      }
+    }
+  };
+  ctx.effect(() => {
+    const style = document.createElement("style");
+    style.textContent = `[${MARK}] { display: none !important; }`;
+    document.head.appendChild(style);
+    let frame = 0;
+    const observer = new MutationObserver(() => {
+      if (frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        sync();
+      });
+    });
+    observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["data-leaving", "title"] });
+    sync();
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      style.remove();
+      document.querySelectorAll(`[${MARK}]`).forEach((el) => el.removeAttribute(MARK));
+    };
+  });
+}
+
 // A thread's message and reply count, as in Slack (styles above): the
 // count's card shows when the last reply came ("오늘 오전 9:32에"). Buzz's
 // summary has no time, so each thread's replies are read once from the
@@ -9317,6 +9371,7 @@ export function apply(ctx) {
   messageToolbar(ctx);
   threadSummaryCards(ctx);
   messageTimes(ctx);
+  singleWorkingDots(ctx);
   slackImageSizes(ctx);
   uploadStatusKorean(ctx);
   pendingUploadMessages(ctx);
