@@ -290,6 +290,13 @@ const MENTION_CHIP = {
 };
 // Presence dot on sidebar pictures: size in px, active and away colors.
 const PRESENCE = { size: 9, active: "#2BAC76", away: "rgba(255, 255, 255, 0.65)" };
+// The hollow ring for away and offline, as a background for a dot this wide
+// (px). Drawn as a gradient: on a normal-resolution screen a 1.5px line comes
+// out 2px on the left and top and 1px on the right and bottom.
+const hollowDot = (size, fill) => {
+  const r = size / 2;
+  return `radial-gradient(circle closest-side, ${fill} ${r - 2.1}px, ${PRESENCE.away} ${r - 1.3}px, ${PRESENCE.away} ${r - 0.5}px, ${fill} ${r + 0.2}px), ${fill}`;
+};
 // Sidebar marker for channels with a mention or a DM (Slack's red).
 const MENTION_DOT = "#E01E5A";
 
@@ -979,9 +986,12 @@ ${SIDEBAR} details > summary :not(svg, svg *) {
 }
 [data-highlight-surface] [data-preview-card-trigger]:not([data-thread-summary] *) { padding: 0 !important; }
 /* Buzz wraps the picture in a padded round button; drop the padding so the
-   picture itself is the full size. */
+   picture itself is the full size, and give it the picture's corners so the
+   keyboard focus ring follows them. */
 [data-highlight-surface] [class*="_messageAvatar_"] button {
   padding: 0 !important;
+  border-radius: ${AVATAR_RADIUS}px !important;
+  corner-shape: round !important;
   --size-icon-button: ${SIZES.messageAvatar}px;
 }
 
@@ -2473,8 +2483,7 @@ ${SIDEBAR} [data-dm-identity] .buzz-avatar-status {
   clip-path: none !important;
 }
 ${SIDEBAR} .buzz-avatar-status:is([data-status="away"], [data-status="offline"]) .buzz-avatar-status-dot {
-  background: ${c.sidebar} !important;
-  box-shadow: 0 0 0 2px ${c.sidebar}, inset 0 0 0 1.5px ${PRESENCE.away} !important;
+  background: ${hollowDot(PRESENCE.size, c.sidebar)} !important;
 }
 
 /* Translated thread summaries: the original text stays (Buzz updates it)
@@ -3682,6 +3691,7 @@ ${button}[data-edge="above"] [class~="buzz-button-label"]::after { content: ${la
 
 function railCss(c) {
   const on = "body:has(.slack-rail)";
+  const ME = '.shell-actions-fixed > button[data-icon-variant="avatar"]';
   return `
 .slack-rail {
   position: fixed;
@@ -3779,16 +3789,43 @@ ${on} .shell-actions-fixed > nav button {
   font-weight: 700 !important;
   opacity: 1 !important;
 }
-${on} .shell-actions-fixed > button[data-icon-variant="avatar"] {
+/* Your picture, as in Slack: a rounded square as big as the workspace tile.
+   Buzz draws a 24px circle inside this button, so the picture and every box
+   around it are sized, not only the button. */
+${on} ${ME} {
   position: fixed !important;
-  left: ${(RAIL_WIDTH - 32) / 2}px;
+  left: ${(RAIL_WIDTH - DOCK_TILE) / 2}px;
   bottom: 16px;
-  width: 32px !important;
-  height: 32px !important;
   z-index: 5;
 }
+${on} ${ME},
+${on} ${ME} :is(.buzz-button-label, [role="img"], .buzz-avatar-status, .buzz-avatar, .buzz-avatar > img) {
+  width: ${DOCK_TILE}px !important;
+  height: ${DOCK_TILE}px !important;
+  border-radius: ${AVATAR_RADIUS}px !important;
+  corner-shape: round !important;
+}
+${on} ${ME} { padding: 0 !important; }
+${on} ${ME} .buzz-avatar { -webkit-mask: none !important; mask: none !important; }
+/* The presence dot sits on the corner, partly outside the picture. */
+${on} ${ME}, ${on} ${ME} :is(.buzz-button-label, [role="img"], .buzz-avatar-status) { overflow: visible !important; }
+${on} ${ME} .buzz-avatar-status-dot {
+  width: 10px !important;
+  height: 10px !important;
+  inset: auto -3px -3px auto !important;
+  transform: none !important;
+  border-radius: 50% !important;
+  -webkit-mask: none !important;
+  mask: none !important;
+  background: ${PRESENCE.active} !important;
+  box-shadow: 0 0 0 2px ${c.chrome} !important;
+}
+${on} ${ME} .buzz-avatar-status-dot::after { display: none !important; }
+${on} ${ME} .buzz-avatar-status:is([data-status="away"], [data-status="offline"]) .buzz-avatar-status-dot {
+  background: ${hollowDot(10, c.chrome)} !important;
+}
 ${on} .slack-rail { padding-top: 58px; }
-${on} .slack-new-button { bottom: 60px !important; }
+${on} .slack-new-button { bottom: ${16 + DOCK_TILE + 16}px !important; }
 /* The pinned rows (스레드, 멘션…) show at the top with no 플러그인 title;
    rows the left bar already has are hidden. */
 ${on} [data-sidebar-section="pages"] .navigation-section-heading { display: none !important; }
